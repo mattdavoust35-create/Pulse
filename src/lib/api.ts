@@ -162,6 +162,39 @@ export async function addComment(me: string, postId: string, c: { text?: string;
   if (error) throw error;
 }
 
+export type ProfilePatch = Partial<Pick<Profile, 'name' | 'bio' | 'mood' | 'tint' | 'passions' | 'avatar_path' | 'voice_bio_path' | 'voice_bio_duration' | 'voice_bio_peaks'>>;
+
+export async function updateProfile(me: string, patch: ProfilePatch) {
+  const { error } = await supabase.from('pulse_profiles').update(patch).eq('id', me);
+  if (error) throw error;
+}
+
+export async function fetchProfileStats(id: string) {
+  const [posts, followers, following] = await Promise.all([
+    supabase.from('pulse_posts').select('id', { count: 'exact', head: true }).eq('author_id', id),
+    supabase.from('pulse_follows').select('follower_id', { count: 'exact', head: true }).eq('followee_id', id),
+    supabase.from('pulse_follows').select('followee_id', { count: 'exact', head: true }).eq('follower_id', id),
+  ]);
+  return { posts: posts.count ?? 0, followers: followers.count ?? 0, following: following.count ?? 0 };
+}
+
+export async function fetchUserPosts(id: string, me: string): Promise<{ posts: Post[]; lit: Set<string> }> {
+  const { data, error } = await supabase
+    .from('pulse_posts')
+    .select('*, author:pulse_profiles!pulse_posts_author_id_fkey(*), flames:pulse_flames(count), comments:pulse_comments(count)')
+    .eq('author_id', id)
+    .order('created_at', { ascending: false })
+    .limit(30);
+  if (error) throw error;
+  const rows = (data ?? []) as unknown as PostRow[];
+  const lit = new Set<string>();
+  if (rows.length) {
+    const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).in('post_id', rows.map((r) => r.id));
+    (mine ?? []).forEach((r) => lit.add(r.post_id as string));
+  }
+  return { posts: rows.map((r) => toPost(r, 'foryou')), lit };
+}
+
 export async function createProfile(me: string, name: string, handle: string, tint: string[]) {
   const { error } = await supabase.from('pulse_profiles').insert({ id: me, name: name.trim(), handle: handle.trim().toLowerCase(), tint });
   if (error) throw error;

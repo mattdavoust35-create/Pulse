@@ -14,6 +14,7 @@ export type Profile = {
   voice_bio_path: string | null;
   voice_bio_duration: number | null;
   voice_bio_peaks: number[] | null;
+  passions: string[];
 };
 
 type Ctx = { ready: boolean; session: Session | null; profile: Profile | null; refreshProfile: () => Promise<void>; signOut: () => Promise<void> };

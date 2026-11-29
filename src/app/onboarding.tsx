@@ -7,6 +7,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Field, PrimaryButton } from '@/components/ui/field';
 import { Backdrop } from '@/components/ui/screen';
 import { createProfile } from '@/lib/api';
+import { acceptPendingInvite } from '@/lib/invite';
 import { useSession } from '@/lib/session';
 import { color, font, type } from '@/theme/tokens';
 
@@ -32,6 +33,7 @@ export default function Onboarding() {
     setErr(null);
     try {
       await createProfile(session.user.id, name, h, tint);
+      await acceptPendingInvite().catch(() => {});
       await refreshProfile();
     } catch (e) {
       const m = (e as { code?: string; message?: string }) ?? {};

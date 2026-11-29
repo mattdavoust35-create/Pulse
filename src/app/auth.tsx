@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -8,6 +8,7 @@ import { Field, PrimaryButton } from '@/components/ui/field';
 import { Glass } from '@/components/ui/glass';
 import { LogoMark } from '@/components/ui/logo';
 import { Backdrop } from '@/components/ui/screen';
+import { getInvite } from '@/lib/invite';
 import { supabase } from '@/lib/supabase';
 import { APP_NAME, color, font, type } from '@/theme/tokens';
 
@@ -22,6 +23,10 @@ export default function Auth() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [inviter, setInviter] = useState<string | null>(null);
+  useEffect(() => {
+    getInvite().then(setInviter);
+  }, []);
 
   const apple = async () => {
     setMsg(null);
@@ -56,7 +61,11 @@ export default function Auth() {
     setMsg(null);
     try {
       if (mode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { emailRedirectTo: Platform.OS === 'web' ? window.location.origin : undefined },
+        });
         if (error) throw error;
         // Supabase answers "ok" without sending anything when the e-mail already has an account
         if (data.user && (data.user.identities ?? []).length === 0) {
@@ -99,6 +108,11 @@ export default function Auth() {
             <LogoMark size={64} />
             <Text style={styles.name}>{APP_NAME}</Text>
             <Text style={[type.small, { textAlign: 'center' }]}>Le réseau social qui te rapproche vraiment. Ici, on se parle.</Text>
+            {inviter ? (
+              <View style={styles.invited}>
+                <Text style={styles.invitedText}>@{inviter} t’invite sur Pulse 🎉</Text>
+              </View>
+            ) : null}
           </View>
           <Glass strong style={styles.card}>
             <View style={{ gap: 14 }}>
@@ -181,6 +195,8 @@ const styles = StyleSheet.create({
   or: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   line: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.12)' },
   orText: { fontFamily: font.bodyMedium, fontSize: 12, color: color.textMute },
+  invited: { marginTop: 8, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: 'rgba(255,178,63,0.14)', borderWidth: 1, borderColor: 'rgba(255,178,63,0.4)' },
+  invitedText: { fontFamily: font.bodySemi, fontSize: 14, color: color.amber },
   hint: { fontFamily: font.body, fontSize: 13, color: color.textMute, textAlign: 'center' },
   legal: { fontFamily: font.body, fontSize: 12, color: color.textMute, textAlign: 'center' },
 });

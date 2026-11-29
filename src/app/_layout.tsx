@@ -11,6 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { PlayerProvider } from '@/audio/player';
 import { ToastProvider } from '@/components/ui/toast';
+import '@/lib/invite'; // reads ?invite= from the address before the router changes it
 import { SessionProvider, useSession } from '@/lib/session';
 import { color } from '@/theme/tokens';
 
@@ -54,6 +55,7 @@ function AppStack() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="compose" options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="post/[id]" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="profile-edit" options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="notifications" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="messages" options={{ animation: 'slide_from_right' }} />
       </Stack.Protected>
