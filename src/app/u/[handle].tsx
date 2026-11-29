@@ -14,6 +14,7 @@ import { useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import type { Post } from '@/data/types';
 import { fetchProfileByHandle, fetchProfileStats, fetchUserPosts, isFollowing, mediaUrl, setFlame, setFollow, toUser, vote } from '@/lib/api';
+import { openConversation } from '@/lib/messages';
 import { openSafetySheet } from '@/lib/safety';
 import type { Profile } from '@/lib/session';
 import { useSession } from '@/lib/session';
@@ -103,10 +104,27 @@ export default function UserProfile() {
           <View style={styles.body}>
             <View style={styles.idRow}>
               <Avatar user={user} size={96} ring="story" />
-              <Pressable onPress={toggleFollow} accessibilityRole="button" style={[styles.follow, following && styles.following]}>
-                {!following ? <LinearGradient colors={gradient.warm} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} /> : null}
-                <Text style={styles.followText}>{following ? 'Abonné' : 'S’abonner'}</Text>
-              </Pressable>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {following ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={async () => {
+                      try {
+                        const cid = await openConversation(p.id);
+                        router.push({ pathname: '/chat/[id]', params: { id: cid } });
+                      } catch (e) {
+                        toast((e as { message?: string }).message ?? 'Conversation impossible');
+                      }
+                    }}
+                    style={[styles.follow, styles.following]}>
+                    <Text style={styles.followText}>Message</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable onPress={toggleFollow} accessibilityRole="button" style={[styles.follow, following && styles.following]}>
+                  {!following ? <LinearGradient colors={gradient.warm} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} /> : null}
+                  <Text style={styles.followText}>{following ? 'Abonné' : 'S’abonner'}</Text>
+                </Pressable>
+              </View>
             </View>
             <Text style={[type.title, { marginTop: 12 }]}>{p.name}</Text>
             <Text style={type.small}>@{p.handle}</Text>
