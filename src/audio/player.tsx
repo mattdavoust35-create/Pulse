@@ -13,6 +13,9 @@ type Ctx = {
   toggle: (t: Track) => void;
   seek: (fraction: number) => void;
   stop: () => void;
+  /** Play several clips one after another (e.g. every voice comment of a post). */
+  playQueue: (tracks: Track[]) => void;
+  queueLeft: number;
 };
 
 const PlayerCtx = createContext<Ctx | null>(null);
@@ -26,14 +29,31 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const status = useAudioPlayerStatus(player);
   const [track, setTrack] = useState<Track | null>(null);
   const trackRef = useRef<Track | null>(null);
+  const [queue, setQueue] = useState<Track[]>([]);
 
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' }).catch(() => {});
   }, []);
 
+  const load = useCallback(
+    (t: Track) => {
+      trackRef.current = t;
+      setTrack(t);
+      player.replace(t.voice.src);
+      player.play();
+    },
+    [player],
+  );
+
   useEffect(() => {
-    if (status.didJustFinish) player.seekTo(0).catch(() => {});
-  }, [status.didJustFinish, player]);
+    if (!status.didJustFinish) return;
+    if (queue.length) {
+      const [next, ...rest] = queue;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reacting to the player's "finished" event to start the next clip
+      setQueue(rest);
+      load(next);
+    } else player.seekTo(0).catch(() => {});
+  }, [status.didJustFinish, player, queue, load]);
 
   const toggle = useCallback(
     (t: Track) => {
@@ -42,12 +62,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         else player.play();
         return;
       }
-      trackRef.current = t;
-      setTrack(t);
-      player.replace(t.voice.src);
-      player.play();
+      setQueue([]);
+      load(t);
     },
-    [player],
+    [player, load],
+  );
+
+  const playQueue = useCallback(
+    (tracks: Track[]) => {
+      if (!tracks.length) return;
+      const [first, ...rest] = tracks;
+      setQueue(rest);
+      load(first);
+    },
+    [load],
   );
 
   const seek = useCallback(
@@ -61,6 +89,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const stop = useCallback(() => {
     player.pause();
     trackRef.current = null;
+    setQueue([]);
     setTrack(null);
   }, [player]);
 
@@ -73,8 +102,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       toggle,
       seek,
       stop,
+      playQueue,
+      queueLeft: queue.length,
     }),
-    [track, status.playing, status.currentTime, status.duration, toggle, seek, stop],
+    [track, status.playing, status.currentTime, status.duration, toggle, seek, stop, playQueue, queue.length],
   );
 
   return <PlayerCtx.Provider value={value}>{children}</PlayerCtx.Provider>;

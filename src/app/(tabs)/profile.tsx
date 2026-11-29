@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VoicePlayer } from '@/components/feed/voice-player';
@@ -7,10 +7,11 @@ import { Avatar } from '@/components/ui/avatar';
 import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icons';
 import { Backdrop, Column } from '@/components/ui/screen';
-import { extraVoices, users } from '@/data/mock';
+import { extraVoices } from '@/data/mock';
+import { toUser } from '@/lib/api';
+import { useSession } from '@/lib/session';
 import { color, font, gradient, radius, TAB_BAR_SPACE, type } from '@/theme/tokens';
 
-const me = { ...users.eva, name: 'Eva L.' };
 const PASSIONS = ['Course à pied', 'Photo', 'Montagne', 'Cuisine'];
 const BADGES = [
   { label: 'Entraide', icon: 'Heart', tint: gradient.cool },
@@ -21,6 +22,9 @@ const BADGES = [
 /** Living profile preview: voice bio, mood, passions, level and badges (sample person). */
 export default function Profile() {
   const insets = useSafeAreaInsets();
+  const { profile, signOut } = useSession();
+  if (!profile) return null;
+  const me = { ...toUser(profile), city: undefined as string | undefined };
   return (
     <Backdrop>
       <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + insets.bottom }} showsVerticalScrollIndicator={false}>
@@ -39,15 +43,14 @@ export default function Profile() {
             <Text style={[type.title, { marginTop: 12 }]}>{me.name}</Text>
             <View style={styles.meta}>
               <Text style={type.small}>@{me.handle}</Text>
-              <Icon.Pin size={13} color={color.textMute} />
-              <Text style={type.small}>{me.city}</Text>
+
             </View>
             <View style={styles.mood}>
-              <Text style={styles.moodText}>Humeur : motivée pour le défi de la semaine</Text>
+              <Text style={styles.moodText}>{profile.mood ? `Humeur : ${profile.mood}` : profile.bio || 'Ajoute ta bio et ton humeur bientôt (phase 3)'}</Text>
             </View>
 
             <Text style={styles.section}>Ma voix</Text>
-            <VoicePlayer track={{ id: 'bio-eva', voice: extraVoices.bio, author: me, title: 'Bio vocale de Eva' }} />
+            <VoicePlayer track={{ id: 'bio-eva', voice: extraVoices.bio, author: me, title: 'Bio vocale (exemple)' }} />
 
             <Text style={styles.section}>Passions</Text>
             <View style={styles.chips}>
@@ -83,7 +86,10 @@ export default function Profile() {
                 );
               })}
             </View>
-            <Text style={styles.note}>Profil d’exemple. Ton vrai profil arrive avec les comptes (phase 3).</Text>
+            <Text style={styles.note}>Bio vocale, passions, niveau et badges sont encore des exemples : ils deviennent les tiens en phase 3.</Text>
+            <Pressable onPress={signOut} style={styles.out} accessibilityRole="button">
+              <Text style={styles.outText}>Se déconnecter</Text>
+            </Pressable>
           </View>
         </Column>
       </ScrollView>
@@ -110,5 +116,7 @@ const styles = StyleSheet.create({
   badge: { flex: 1, alignItems: 'center', gap: 8 },
   badgeIcon: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '45deg' }] },
   badgeText: { fontFamily: font.bodySemi, fontSize: 12, color: color.textSoft, textAlign: 'center' },
+  out: { alignSelf: 'center', marginTop: 16, height: 44, paddingHorizontal: 20, borderRadius: radius.pill, justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' },
+  outText: { fontFamily: font.bodySemi, fontSize: 14, color: color.textSoft },
   note: { color: color.textMute, fontFamily: font.body, fontSize: 12, textAlign: 'center', marginTop: 20 },
 });

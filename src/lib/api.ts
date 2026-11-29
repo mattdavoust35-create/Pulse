@@ -1,0 +1,168 @@
+import { MEDIA_BUCKET, SUPABASE_URL } from './config';
+import type { Profile } from './session';
+import { supabase } from './supabase';
+import type { FeedKey, Post, User, Voice } from '@/data/types';
+
+export const mediaUrl = (path: string) => `${SUPABASE_URL}/storage/v1/object/public/${MEDIA_BUCKET}/${path.split('/').map(encodeURIComponent).join('/')}`;
+
+export const toUser = (p: Pick<Profile, 'id' | 'name' | 'handle' | 'tint'> & { avatar_path?: string | null }): User => ({
+  id: p.id,
+  name: p.name,
+  handle: p.handle,
+  tint: [p.tint?.[0] ?? '#FF7A1A', p.tint?.[1] ?? '#8B5CF6'] as const,
+  photo: p.avatar_path ? { uri: mediaUrl(p.avatar_path) } : undefined,
+});
+
+const voiceOf = (path: string | null, duration: number | null, peaks: number[] | null, transcript?: string | null): Voice | undefined =>
+  path ? { src: { uri: mediaUrl(path) }, duration: duration ?? 0, peaks: peaks ?? [], transcript: transcript ?? undefined } : undefined;
+
+type PostRow = {
+  id: string; author_id: string; text: string | null; media_paths: string[]; voice_path: string | null; voice_duration: number | null;
+  voice_peaks: number[] | null; transcript: string | null; poll: { question: string; options: string[] } | null; question: string | null;
+  community: string | null; place: string | null; expires_at: string | null; created_at: string;
+  author: Profile; flames: { count: number }[]; comments: { count: number }[];
+};
+
+const toPost = (r: PostRow, feed: FeedKey): Post => ({
+    id: r.id,
+    author: toUser(r.author),
+    minutesAgo: Math.max(0, Math.round((Date.now() - new Date(r.created_at).getTime()) / 60000)),
+    place: r.place ?? undefined,
+    community: r.community ?? undefined,
+    text: r.text ?? undefined,
+    images: r.media_paths.length ? r.media_paths.map(mediaUrl) : undefined,
+    voice: voiceOf(r.voice_path, r.voice_duration, r.voice_peaks, r.transcript),
+    poll: r.poll ? { question: r.poll.question, options: r.poll.options.map((label) => ({ label, votes: 0 })) } : undefined,
+    question: r.question ? { prompt: r.question, answers: r.comments[0]?.count ?? 0, voices: 0 } : undefined,
+    ephemeralHoursLeft: r.expires_at ? Math.max(1, Math.round((new Date(r.expires_at).getTime() - Date.now()) / 3600000)) : undefined,
+    stats: { flames: r.flames[0]?.count ?? 0, comments: r.comments[0]?.count ?? 0, listens: 0 },
+    feeds: [feed],
+    real: true,
+    authorId: r.author_id,
+  });
+
+/** Feed from the database, newest first. "following" keeps people you follow plus yourself. */
+export async function fetchFeed(feed: FeedKey, me: string): Promise<{ posts: Post[]; lit: Set<string> }> {
+  let q = supabase
+    .from('pulse_posts')
+    .select('*, author:pulse_profiles!pulse_posts_author_id_fkey(*), flames:pulse_flames(count), comments:pulse_comments(count)')
+    .order('created_at', { ascending: false })
+    .limit(50);
+  if (feed === 'following') {
+    const { data: f } = await supabase.from('pulse_follows').select('followee_id').eq('follower_id', me);
+    q = q.in('author_id', [me, ...(f ?? []).map((r) => r.followee_id as string)]);
+  }
+  if (feed === 'passions') q = q.not('community', 'is', null);
+  const { data, error } = await q;
+  if (error) throw error;
+  const rows = (data ?? []) as unknown as PostRow[];
+  const ids = rows.map((r) => r.id);
+  const lit = new Set<string>();
+  if (ids.length) {
+    const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).in('post_id', ids);
+    (mine ?? []).forEach((r) => lit.add(r.post_id as string));
+  }
+  const posts = rows.map((r) => toPost(r, feed));
+  return { posts, lit };
+}
+
+export async function fetchPost(id: string, me: string): Promise<{ post: Post; lit: boolean } | null> {
+  const { data, error } = await supabase
+    .from('pulse_posts')
+    .select('*, author:pulse_profiles!pulse_posts_author_id_fkey(*), flames:pulse_flames(count), comments:pulse_comments(count)')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).eq('post_id', id);
+  return { post: toPost(data as unknown as PostRow, 'foryou'), lit: !!mine?.length };
+}
+
+export async function setFlame(postId: string, me: string, on: boolean) {
+  const t = supabase.from('pulse_flames');
+  const { error } = on ? await t.insert({ post_id: postId, user_id: me }) : await t.delete().eq('post_id', postId).eq('user_id', me);
+  if (error && error.code !== '23505') throw error;
+}
+
+/** Upload a local file (file://, blob: or data: URI) into the user's own folder; returns its storage path. */
+export async function uploadMedia(me: string, uri: string, kind: 'image' | 'audio', contentType: string) {
+  const ext = contentType.split('/')[1]?.replace('mpeg', 'mp3').replace('x-m4a', 'm4a').replace('mp4', kind === 'audio' ? 'm4a' : 'mp4') || 'bin';
+  const path = `${me}/${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const body = await (await fetch(uri)).arrayBuffer();
+  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, body, { contentType, upsert: false });
+  if (error) throw error;
+  return path;
+}
+
+export type NewPost = {
+  text?: string;
+  images?: { uri: string; type: string }[];
+  voice?: { uri: string; type: string; duration: number; peaks: number[] };
+  poll?: { question: string; options: string[] };
+  ephemeral?: boolean;
+  community?: string;
+};
+
+export async function createPost(me: string, p: NewPost) {
+  const media_paths: string[] = [];
+  for (const img of p.images ?? []) media_paths.push(await uploadMedia(me, img.uri, 'image', img.type));
+  const voice_path = p.voice ? await uploadMedia(me, p.voice.uri, 'audio', p.voice.type) : null;
+  const { error } = await supabase.from('pulse_posts').insert({
+    author_id: me,
+    text: p.text?.trim() || null,
+    media_paths,
+    voice_path,
+    voice_duration: p.voice?.duration ?? null,
+    voice_peaks: p.voice?.peaks ?? null,
+    poll: p.poll ?? null,
+    community: p.community ?? null,
+    expires_at: p.ephemeral ? new Date(Date.now() + 24 * 3600 * 1000).toISOString() : null,
+  });
+  if (error) throw error;
+}
+
+export async function deletePost(id: string) {
+  const { error } = await supabase.from('pulse_posts').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export type Comment = { id: string; parentId: string | null; author: User; authorId: string; text?: string; voice?: Voice; isEcho: boolean; minutesAgo: number };
+
+export async function fetchComments(postId: string): Promise<Comment[]> {
+  const { data, error } = await supabase
+    .from('pulse_comments')
+    .select('*, author:pulse_profiles!pulse_comments_author_id_fkey(*)')
+    .eq('post_id', postId)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return (data ?? []).map((r) => ({
+    id: r.id as string,
+    parentId: (r.parent_id as string) ?? null,
+    author: toUser(r.author as Profile),
+    authorId: r.author_id as string,
+    text: (r.text as string) ?? undefined,
+    voice: voiceOf(r.voice_path as string | null, r.voice_duration as number | null, r.voice_peaks as number[] | null),
+    isEcho: !!r.is_echo,
+    minutesAgo: Math.max(0, Math.round((Date.now() - new Date(r.created_at as string).getTime()) / 60000)),
+  }));
+}
+
+export async function addComment(me: string, postId: string, c: { text?: string; voice?: NewPost['voice']; parentId?: string | null }) {
+  const voice_path = c.voice ? await uploadMedia(me, c.voice.uri, 'audio', c.voice.type) : null;
+  const { error } = await supabase.from('pulse_comments').insert({
+    post_id: postId,
+    author_id: me,
+    parent_id: c.parentId ?? null,
+    text: c.text?.trim() || null,
+    voice_path,
+    voice_duration: c.voice?.duration ?? null,
+    voice_peaks: c.voice?.peaks ?? null,
+    is_echo: !!c.voice && !c.text && (c.voice.duration ?? 99) <= 6,
+  });
+  if (error) throw error;
+}
+
+export async function createProfile(me: string, name: string, handle: string, tint: string[]) {
+  const { error } = await supabase.from('pulse_profiles').insert({ id: me, name: name.trim(), handle: handle.trim().toLowerCase(), tint });
+  if (error) throw error;
+}

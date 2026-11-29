@@ -11,7 +11,7 @@ export type User = {
 };
 
 export type Voice = {
-  src: number; // bundled asset (sample) — later a Supabase Storage URL
+  src: number | { uri: string }; // bundled sample asset, or a Supabase Storage URL
   duration: number; // seconds
   peaks: number[]; // 0..1, measured from the file
   transcript?: string;
@@ -27,7 +27,10 @@ export type Post = {
   place?: string;
   community?: string;
   text?: string;
-  media?: SceneKey[]; // 1 = photo, 2+ = carousel
+  media?: SceneKey[]; // sample illustrations: 1 = photo, 2+ = carousel
+  images?: string[]; // real photo URLs
+  real?: boolean; // comes from the database (not sample data)
+  authorId?: string;
   voice?: Voice;
   poll?: { question: string; options: { label: string; votes: number }[] };
   question?: { prompt: string; answers: number; voices: number };

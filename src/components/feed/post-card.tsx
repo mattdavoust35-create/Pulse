@@ -1,3 +1,5 @@
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -16,7 +18,9 @@ import { VoicePlayer } from './voice-player';
 const ago = (m: number) => (m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`);
 const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1).replace('.0', '')} k` : String(n));
 
-export const PostCard = memo(function PostCard({ post }: { post: Post }) {
+type CardProps = { post: Post; lit?: boolean; onFlame?: (on: boolean) => void; onDelete?: () => void; mine?: boolean };
+
+export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, mine }: CardProps) {
   const toast = useToast();
   const { author } = post;
   const track = post.voice ? { id: post.id, voice: post.voice, author, title: post.text || post.question?.prompt || `Vocal de ${author.name}` } : null;
@@ -48,7 +52,7 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
             <Text style={styles.badgeText}>{post.ephemeralHoursLeft} h</Text>
           </View>
         ) : (
-          <Pressable hitSlop={10} accessibilityLabel="Plus d'options" onPress={() => toast('Signaler, masquer, bloquer : phase 6')}>
+          <Pressable hitSlop={10} accessibilityLabel="Plus d'options" onPress={() => (mine && onDelete ? onDelete() : toast('Signaler, masquer, bloquer : phase 6'))}>
             <Icon.More size={20} color={color.textSoft} />
           </Pressable>
         )}
@@ -57,7 +61,7 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
       {post.live ? <LiveBlock post={post} /> : null}
       {post.question ? <QuestionBlock post={post} /> : null}
       {post.text && !post.question ? <Text style={[type.body, styles.text]}>{post.text}</Text> : null}
-      {post.media ? <Media keys={post.media} hasVoice={!!post.voice} /> : null}
+      {post.images ? <Photos urls={post.images} hasVoice={!!post.voice} /> : post.media ? <Media keys={post.media} hasVoice={!!post.voice} /> : null}
       {track ? (
         <View style={{ marginTop: space.md }}>
           <VoicePlayer track={track} />
@@ -65,7 +69,7 @@ export const PostCard = memo(function PostCard({ post }: { post: Post }) {
       ) : null}
       {post.poll ? <Poll poll={post.poll} /> : null}
 
-      <Actions post={post} />
+      <Actions post={post} lit={lit} onFlame={onFlame} />
     </Glass>
   );
 });
@@ -102,6 +106,29 @@ function Media({ keys, hasVoice }: { keys: Post['media'] & {}; hasVoice: boolean
           <View key={key} style={[styles.dot, i === page && styles.dotOn]} />
         ))}
       </View>
+    </View>
+  );
+}
+
+function Photos({ urls, hasVoice }: { urls: string[]; hasVoice: boolean }) {
+  const [w, setW] = useState(300);
+  const [page, setPage] = useState(0);
+  return (
+    <View style={{ marginTop: space.md }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+      <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={64}
+        onScroll={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / w))} style={{ borderRadius: radius.md }}>
+        {urls.map((u) => (
+          <View key={u} style={[styles.media, { width: w, marginTop: 0 }]}>
+            <Image source={{ uri: u }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+          </View>
+        ))}
+      </ScrollView>
+      {hasVoice ? <View style={{ position: 'absolute', left: 0, top: 0 }}><VoiceTag /></View> : null}
+      {urls.length > 1 ? (
+        <View style={styles.dots}>
+          {urls.map((u, i) => <View key={u} style={[styles.dot, i === page && styles.dotOn]} />)}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -209,9 +236,12 @@ function Poll({ poll }: { poll: NonNullable<Post['poll']> }) {
   );
 }
 
-function Actions({ post }: { post: Post }) {
+function Actions({ post, lit: litProp, onFlame }: { post: Post; lit?: boolean; onFlame?: (on: boolean) => void }) {
   const toast = useToast();
-  const [lit, setLit] = useState(false);
+  const [localLit, setLocalLit] = useState(false);
+  const lit = onFlame ? !!litProp : localLit;
+  const setLit = (f: (l: boolean) => boolean) => (onFlame ? onFlame(f(lit)) : setLocalLit(f));
+  const base = post.stats.flames - (onFlame && litProp ? 1 : 0);
   const s = useSharedValue(1);
   const flame = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
   return (
@@ -228,9 +258,9 @@ function Actions({ post }: { post: Post }) {
         <Animated.View style={flame}>
           <Icon.Flame size={22} color={lit ? color.orange : color.textSoft} filled={lit} />
         </Animated.View>
-        <Text style={[styles.actText, lit && { color: color.orange }]}>{k(post.stats.flames + (lit ? 1 : 0))}</Text>
+        <Text style={[styles.actText, lit && { color: color.orange }]}>{k(base + (lit ? 1 : 0))}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Commentaires" onPress={() => toast('Commentaires écrits et vocaux : phase 2')} style={styles.act}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Commentaires" onPress={() => (post.real ? router.push({ pathname: '/post/[id]', params: { id: post.id } }) : toast('Exemple : publie un vrai Pulse pour commenter'))} style={styles.act}>
         <Icon.Comment size={21} color={color.textSoft} />
         <Text style={styles.actText}>{k(post.stats.comments)}</Text>
       </Pressable>

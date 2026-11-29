@@ -1,19 +1,23 @@
-import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { Alert, FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PostCard } from '@/components/feed/post-card';
 import { Stories } from '@/components/feed/stories';
+import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icons';
 import { Wordmark } from '@/components/ui/logo';
 import { Pills } from '@/components/ui/pills';
 import { Backdrop, Column } from '@/components/ui/screen';
 import { PostSkeleton } from '@/components/ui/skeleton';
-import { posts, stories } from '@/data/mock';
-import type { FeedKey } from '@/data/types';
-import { color, font, TAB_BAR_SPACE } from '@/theme/tokens';
+import { useToast } from '@/components/ui/toast';
+import { posts as samples, stories } from '@/data/mock';
+import type { FeedKey, Post } from '@/data/types';
+import { deletePost, fetchFeed, setFlame } from '@/lib/api';
+import { useSession } from '@/lib/session';
+import { color, font, TAB_BAR_SPACE, type } from '@/theme/tokens';
 
 const FEEDS: { key: FeedKey; label: string }[] = [
   { key: 'foryou', label: 'Pour toi' },
@@ -22,20 +26,88 @@ const FEEDS: { key: FeedKey; label: string }[] = [
   { key: 'passions', label: 'Mes passions' },
 ];
 
+type Row = { kind: 'post'; post: Post } | { kind: 'samples' } | { kind: 'empty' };
+
 export default function Home() {
   const insets = useSafeAreaInsets();
+  const toast = useToast();
+  const { session } = useSession();
+  const me = session?.user.id ?? '';
   const [feed, setFeed] = useState<FeedKey>('foryou');
-  const [loadedFeed, setLoadedFeed] = useState<FeedKey | null>(null);
-  const loading = loadedFeed !== feed;
+  const [real, setReal] = useState<Post[] | null>(null);
+  const [lit, setLit] = useState<Set<string>>(new Set());
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // Sample data loads instantly; this short delay only stands in for the network
-  // so the skeleton loaders can be seen. It goes away with the real backend.
-  useEffect(() => {
-    const t = setTimeout(() => setLoadedFeed(feed), 650);
-    return () => clearTimeout(t);
-  }, [feed]);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetchFeed(feed === 'nearby' ? 'foryou' : feed, me);
+      setReal(r.posts);
+      setLit(r.lit);
+      setError(null);
+    } catch (e) {
+      setError((e as { message?: string }).message ?? 'Erreur réseau');
+      setReal([]);
+    }
+  }, [feed, me]);
 
-  const list = useMemo(() => posts.filter((p) => p.feeds.includes(feed)), [feed]);
+  // reload when the tab comes back into view (e.g. after publishing)
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  const changeFeed = (k: FeedKey) => {
+    setReal(null);
+    setFeed(k);
+  };
+
+  const flame = useCallback(
+    async (id: string, on: boolean) => {
+      setLit((s) => {
+        const n = new Set(s);
+        if (on) n.add(id);
+        else n.delete(id);
+        return n;
+      });
+      try {
+        await setFlame(id, me, on);
+      } catch {
+        toast('La flamme n’est pas passée, réessaie');
+      }
+    },
+    [me, toast],
+  );
+
+  const remove = useCallback(
+    (id: string) => {
+      const doIt = async () => {
+        try {
+          await deletePost(id);
+          setReal((r) => (r ?? []).filter((p) => p.id !== id));
+          toast('Publication supprimée');
+        } catch {
+          toast('Suppression impossible');
+        }
+      };
+      if (Platform.OS === 'web') {
+        if (window.confirm('Supprimer ce Pulse ?')) doIt();
+      } else Alert.alert('Supprimer ce Pulse ?', 'Il disparaît pour tout le monde.', [{ text: 'Annuler', style: 'cancel' }, { text: 'Supprimer', style: 'destructive', onPress: doIt }]);
+    },
+    [toast],
+  );
+
+  const rows: Row[] = useMemo(() => {
+    if (!real) return [];
+    const out: Row[] = real.map((p) => ({ kind: 'post', post: p }));
+    if (real.length === 0) out.push({ kind: 'empty' });
+    if (real.length < 3) {
+      out.push({ kind: 'samples' });
+      samples.filter((p) => p.feeds.includes(feed)).forEach((p) => out.push({ kind: 'post', post: p }));
+    }
+    return out;
+  }, [real, feed]);
 
   const header = (
     <Column>
@@ -50,45 +122,58 @@ export default function Home() {
           </IconBtn>
         </View>
       </View>
-      <Pills items={FEEDS} value={feed} onChange={setFeed} />
+      <Pills items={FEEDS} value={feed} onChange={changeFeed} />
       <View style={{ height: 16 }} />
       <Stories people={stories} />
       <View style={{ height: 18 }} />
+      {feed === 'nearby' ? <Text style={styles.note}>« À proximité » arrive avec la carte (phase 5) : on affiche tout le monde pour l’instant.</Text> : null}
+      {error ? <Text style={[styles.note, { color: '#FF8A7A' }]}>Connexion impossible au serveur : {error}</Text> : null}
     </Column>
   );
 
   return (
     <Backdrop>
       <FlatList
-        data={loading ? [] : list}
-        keyExtractor={(p) => p.id}
+        data={rows}
+        keyExtractor={(r, i) => (r.kind === 'post' ? r.post.id : r.kind + i)}
         ListHeaderComponent={header}
+        refreshControl={<RefreshControl refreshing={refreshing} tintColor={color.orange} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
         ListEmptyComponent={
-          loading ? (
-            <Column>
-              <View style={styles.pad}>
-                <PostSkeleton />
-                <PostSkeleton media={false} />
-              </View>
-            </Column>
-          ) : (
-            <Text style={styles.empty}>Rien ici pour le moment.</Text>
-          )
+          <Column>
+            <View style={styles.pad}>
+              <PostSkeleton />
+              <PostSkeleton media={false} />
+            </View>
+          </Column>
         }
         renderItem={({ item, index }) => (
           <Column>
-            <Animated.View entering={FadeInDown.delay(index * 60).duration(320)} style={styles.pad}>
-              <PostCard post={item} />
-            </Animated.View>
+            {item.kind === 'post' ? (
+              <Animated.View entering={FadeInDown.delay(Math.min(index, 6) * 50).duration(300)} style={styles.pad}>
+                <PostCard
+                  post={item.post}
+                  lit={item.post.real ? lit.has(item.post.id) : undefined}
+                  onFlame={item.post.real ? (on) => flame(item.post.id, on) : undefined}
+                  mine={item.post.authorId === me}
+                  onDelete={() => remove(item.post.id)}
+                />
+              </Animated.View>
+            ) : item.kind === 'empty' ? (
+              <View style={styles.pad}>
+                <Glass style={styles.empty}>
+                  <Text style={type.h2}>Sois le premier à publier</Text>
+                  <Text style={[type.small, { marginTop: 6 }]}>Un vocal, une photo, une phrase : touche le bouton + en bas.</Text>
+                  <Pressable onPress={() => router.push('/compose')} style={styles.emptyBtn}>
+                    <Icon.Mic size={18} />
+                    <Text style={styles.emptyBtnText}>Créer mon premier Pulse</Text>
+                  </Pressable>
+                </Glass>
+              </View>
+            ) : (
+              <Text style={styles.samples}>Exemples pour voir le rendu (ils disparaissent quand le fil se remplit)</Text>
+            )}
           </Column>
         )}
-        ListFooterComponent={
-          !loading ? (
-            <Column>
-              <Text style={styles.sample}>Comptes et publications d’exemple. Les voix des vocaux sont synthétiques.</Text>
-            </Column>
-          ) : undefined
-        }
         contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + insets.bottom }}
         showsVerticalScrollIndicator={false}
       />
@@ -111,6 +196,9 @@ const styles = StyleSheet.create({
   iconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
   badgeDot: { position: 'absolute', top: 10, right: 11, width: 8, height: 8, borderRadius: 4, backgroundColor: color.pink, borderWidth: 1.5, borderColor: color.bg },
   pad: { paddingHorizontal: 16 },
-  empty: { color: color.textMute, textAlign: 'center', marginTop: 40, fontFamily: font.body },
-  sample: { color: color.textMute, fontFamily: font.body, fontSize: 12, textAlign: 'center', paddingHorizontal: 24, marginTop: 4 },
+  note: { color: color.textMute, fontFamily: font.body, fontSize: 12, paddingHorizontal: 20, marginBottom: 12 },
+  samples: { color: color.textMute, fontFamily: font.bodySemi, fontSize: 12, textAlign: 'center', paddingHorizontal: 24, marginTop: 6, marginBottom: 14 },
+  empty: { padding: 20, marginBottom: 16 },
+  emptyBtn: { marginTop: 14, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingHorizontal: 18, borderRadius: 22, backgroundColor: color.orange },
+  emptyBtnText: { fontFamily: font.bodySemi, fontSize: 14, color: '#fff' },
 });

@@ -11,6 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { PlayerProvider } from '@/audio/player';
 import { ToastProvider } from '@/components/ui/toast';
+import { SessionProvider, useSession } from '@/lib/session';
 import { color } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -31,16 +32,37 @@ export default function RootLayout() {
           <PlayerProvider>
             <ToastProvider>
               <StatusBar style="light" />
-              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: 'fade' }}>
-                <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="compose" options={{ animation: 'fade_from_bottom' }} />
-                <Stack.Screen name="notifications" options={{ animation: 'slide_from_right' }} />
-                <Stack.Screen name="messages" options={{ animation: 'slide_from_right' }} />
-              </Stack>
+              <SessionProvider>
+                <AppStack />
+              </SessionProvider>
             </ToastProvider>
           </PlayerProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+/** Signed out → sign-in screen; signed in without a profile → onboarding; otherwise the app. */
+function AppStack() {
+  const { ready, session, profile } = useSession();
+  if (!ready) return <View style={{ flex: 1, backgroundColor: color.bg }} />;
+  const inApp = !!session && !!profile;
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: 'fade' }}>
+      <Stack.Protected guard={inApp}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="compose" options={{ animation: 'fade_from_bottom' }} />
+        <Stack.Screen name="post/[id]" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="notifications" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="messages" options={{ animation: 'slide_from_right' }} />
+      </Stack.Protected>
+      <Stack.Protected guard={!session}>
+        <Stack.Screen name="auth" />
+      </Stack.Protected>
+      <Stack.Protected guard={!!session && !profile}>
+        <Stack.Screen name="onboarding" />
+      </Stack.Protected>
+    </Stack>
   );
 }

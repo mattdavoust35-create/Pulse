@@ -1,112 +1,206 @@
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, FadeInDown, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import { useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import type { Recording } from '@/audio/recorder';
+import { Avatar } from '@/components/ui/avatar';
 import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icons';
 import { tap } from '@/components/ui/pills';
 import { Soon } from '@/components/ui/soon';
 import { useToast } from '@/components/ui/toast';
-import { color, font, gradient, type } from '@/theme/tokens';
+import { VoiceCapture } from '@/components/ui/voice-capture';
+import { createPost, toUser } from '@/lib/api';
+import { useSession } from '@/lib/session';
+import { color, font, gradient, radius, type } from '@/theme/tokens';
 
-const KINDS = [
-  { key: 'photo', label: 'Photo', icon: 'Camera', phase: 2 },
-  { key: 'video', label: 'Vidéo', icon: 'Video', phase: 2 },
-  { key: 'voice', label: 'Vocal', icon: 'Mic', phase: 2, hero: true },
-  { key: 'text', label: 'Texte', icon: 'Text', phase: 2 },
-  { key: 'live', label: 'Live', icon: 'Live', phase: 4 },
-  { key: 'poll', label: 'Sondage', icon: 'Poll', phase: 2 },
-] as const;
+const COMMUNITIES = ['BTP & Chantier', 'Pêche', 'Moto & GP', 'Sport & Fitness', 'Tech & IA', 'Entrepreneuriat', 'Cuisine', 'Musique'];
 
-/** Immersive creation hub opened by the centre button. The flows behind each tile arrive in phase 2. */
-export default function Create() {
+/** Create a Pulse: text, up to 4 photos, a real voice recording, an optional poll, 24 h mode. */
+export default function Compose() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
-  const wave = useSharedValue(0);
-  useEffect(() => {
-    wave.value = withRepeat(withTiming(1, { duration: 2600, easing: Easing.inOut(Easing.sin) }), -1, true);
-  }, [wave]);
-  const glow = useAnimatedStyle(() => ({ opacity: 0.4 + wave.value * 0.4, transform: [{ scale: 0.92 + wave.value * 0.16 }] }));
+  const { session, profile } = useSession();
+  const [text, setText] = useState('');
+  const [images, setImages] = useState<{ uri: string; type: string }[]>([]);
+  const [voice, setVoice] = useState<Recording | null>(null);
+  const [poll, setPoll] = useState<string[] | null>(null);
+  const [ephemeral, setEphemeral] = useState(false);
+  const [community, setCommunity] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!session || !profile) return null;
+  const me = toUser(profile);
+
+  const pick = async () => {
+    tap();
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 4 - images.length, quality: 0.8 });
+    if (res.canceled) return;
+    setImages((cur) => [...cur, ...res.assets.map((a) => ({ uri: a.uri, type: a.mimeType ?? 'image/jpeg' }))].slice(0, 4));
+  };
+  const shoot = async () => {
+    tap();
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) return toast('Autorise l’appareil photo pour prendre une photo');
+    const res = await ImagePicker.launchCameraAsync({ quality: 0.8 });
+    if (!res.canceled) setImages((cur) => [...cur, { uri: res.assets[0].uri, type: res.assets[0].mimeType ?? 'image/jpeg' }].slice(0, 4));
+  };
+
+  const pollOk = !poll || (poll.filter((o) => o.trim()).length >= 2 && text.trim().length > 0);
+  const canPost = (text.trim() || images.length || voice) && pollOk && !busy;
+
+  const publish = async () => {
+    if (!canPost) return;
+    setBusy(true);
+    try {
+      await createPost(session.user.id, {
+        text,
+        images,
+        voice: voice ?? undefined,
+        poll: poll ? { question: text.trim(), options: poll.map((o) => o.trim()).filter(Boolean) } : undefined,
+        ephemeral,
+        community: community ?? undefined,
+      });
+      toast('Ton Pulse est en ligne');
+      router.back();
+    } catch (e) {
+      toast('Publication impossible : ' + ((e as { message?: string }).message ?? 'erreur'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <View style={styles.root}>
-      <LinearGradient colors={['rgba(20,12,40,0.97)', 'rgba(7,8,15,0.99)']} style={StyleSheet.absoluteFill} />
-      <Animated.View style={[styles.orb, glow]} pointerEvents="none">
-        <LinearGradient colors={['rgba(139,92,246,0.55)', 'rgba(255,61,139,0.25)', 'rgba(7,8,15,0)']} start={{ x: 0.5, y: 0 }} end={{ x: 0.5, y: 1 }} style={StyleSheet.absoluteFill} />
-      </Animated.View>
+    <View style={{ flex: 1, backgroundColor: color.bg }}>
+      <LinearGradient colors={['rgba(139,92,246,0.25)', 'rgba(7,8,15,0)']} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 0.6, y: 0.6 }} />
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <View style={[styles.top, { paddingTop: insets.top + 8 }]}>
+          <Pressable accessibilityLabel="Fermer" onPress={() => router.back()} style={styles.close}>
+            <Icon.Close size={22} />
+          </Pressable>
+          <Text style={type.h2}>Créer un Pulse</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Publier" disabled={!canPost} onPress={publish} style={[styles.publish, !canPost && { opacity: 0.4 }]}>
+            <LinearGradient colors={gradient.warm} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
+            {busy ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.publishText}>Publier</Text>}
+          </Pressable>
+        </View>
 
-      <View style={[styles.top, { paddingTop: insets.top + 10 }]}>
-        <Pressable accessibilityLabel="Fermer" onPress={() => router.back()} style={styles.close}>
-          <Icon.Close size={22} />
-        </Pressable>
-        <Text style={type.h2}>Créer un Pulse</Text>
-        <View style={{ width: 44 }} />
-      </View>
-
-      <View style={styles.grid}>
-        {KINDS.map((k, i) => {
-          const I = Icon[k.icon];
-          return (
-            <Animated.View key={k.key} entering={FadeInDown.delay(60 + i * 50).duration(300)} style={styles.cell}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={k.label}
-                onPress={() => {
-                  tap();
-                  toast(`${k.label} : arrive en phase ${k.phase}`);
-                }}
-                style={({ pressed }) => [{ alignItems: 'center', gap: 8 }, pressed && { transform: [{ scale: 0.95 }] }]}>
-                <Glass strong style={[styles.tile, 'hero' in k && styles.tileHero]}>
-                  {'hero' in k ? <LinearGradient colors={['rgba(255,122,26,0.35)', 'rgba(139,92,246,0.35)']} style={StyleSheet.absoluteFill} /> : null}
-                  <View style={styles.tileIn}>
-                    <I size={28} color={'hero' in k ? '#fff' : color.text} />
-                  </View>
-                </Glass>
-                <Text style={styles.label}>{k.label}</Text>
-                <Soon phase={k.phase} />
-              </Pressable>
-            </Animated.View>
-          );
-        })}
-      </View>
-
-      <View style={[styles.bottom, { paddingBottom: insets.bottom + 28 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Enregistrer un vocal"
-          onPress={() => toast('Studio vocal avec ton vrai micro : phase 2')}
-          style={({ pressed }) => [styles.micWrap, pressed && { transform: [{ scale: 0.95 }] }]}>
-          <Animated.View style={[styles.micGlow, glow]}>
-            <LinearGradient colors={gradient.pulse} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-          </Animated.View>
-          <View style={styles.mic}>
-            <LinearGradient colors={['#3A1F4E', '#1A1030']} style={StyleSheet.absoluteFill} />
-            <Icon.Mic size={40} />
+        <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
+          <View style={styles.writeRow}>
+            <Avatar user={me} size={44} />
+            <TextInput
+              value={text}
+              onChangeText={setText}
+              placeholder={poll ? 'Ta question…' : 'Raconte, ou parle plutôt 👇'}
+              placeholderTextColor={color.textMute}
+              multiline
+              maxLength={2000}
+              style={styles.input}
+              accessibilityLabel="Texte du Pulse"
+            />
           </View>
-        </Pressable>
-        <Text style={[type.small, { marginTop: 16 }]}>Maintiens pour parler</Text>
-        <Text style={[type.tiny, { marginTop: 4 }]}>L’enregistrement arrive en phase 2</Text>
-      </View>
+
+          {images.length ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+              {images.map((im) => (
+                <View key={im.uri} style={styles.thumb}>
+                  <Image source={{ uri: im.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                  <Pressable onPress={() => setImages((c) => c.filter((x) => x.uri !== im.uri))} style={styles.thumbX} accessibilityLabel="Retirer la photo">
+                    <Icon.Close size={14} />
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          ) : null}
+
+          {poll ? (
+            <Glass style={{ padding: 14, gap: 8 }}>
+              {poll.map((o, i) => (
+                <TextInput
+                  key={i}
+                  value={o}
+                  onChangeText={(t) => setPoll((p) => (p ? p.map((x, j) => (j === i ? t : x)) : p))}
+                  placeholder={`Choix ${i + 1}`}
+                  placeholderTextColor={color.textMute}
+                  maxLength={60}
+                  style={styles.opt}
+                />
+              ))}
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {poll.length < 4 ? <Chip label="Ajouter un choix" onPress={() => setPoll((p) => (p ? [...p, ''] : p))} /> : null}
+                <Chip label="Retirer le sondage" onPress={() => setPoll(null)} />
+              </View>
+            </Glass>
+          ) : null}
+
+          <Glass strong style={styles.studio}>
+            <Text style={[type.small, { textAlign: 'center', marginBottom: 6 }]}>Ton vocal (2 min max)</Text>
+            <VoiceCapture me={me} value={voice} onChange={setVoice} />
+          </Glass>
+
+          <View style={styles.tools}>
+            <Tool icon="Camera" label="Galerie" onPress={pick} />
+            {Platform.OS !== 'web' ? <Tool icon="Camera" label="Photo" onPress={shoot} /> : null}
+            <Tool icon="Poll" label="Sondage" on={!!poll} onPress={() => setPoll((p) => (p ? null : ['', '']))} />
+            <Tool icon="Hourglass" label="24 h" on={ephemeral} onPress={() => setEphemeral((e) => !e)} />
+            <View style={styles.tool}>
+              <Icon.Video size={20} color={color.textMute} />
+              <Text style={[styles.toolText, { color: color.textMute }]}>Vidéo</Text>
+              <Soon phase={3} />
+            </View>
+          </View>
+
+          <Text style={[type.small, { marginTop: 4 }]}>Communauté (facultatif)</Text>
+          <View style={styles.chips}>
+            {COMMUNITIES.map((c) => (
+              <Chip key={c} label={c} on={community === c} onPress={() => setCommunity((x) => (x === c ? null : c))} />
+            ))}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
 
+function Tool({ icon, label, onPress, on }: { icon: keyof typeof Icon; label: string; onPress: () => void; on?: boolean }) {
+  const I = Icon[icon];
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[styles.tool, on && styles.toolOn]}>
+      <I size={20} color={on ? color.amber : color.text} />
+      <Text style={[styles.toolText, on && { color: color.amber }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function Chip({ label, onPress, on }: { label: string; onPress: () => void; on?: boolean }) {
+  return (
+    <Pressable onPress={onPress} style={[styles.chip, on && styles.chipOn]}>
+      <Text style={[styles.chipText, on && { color: color.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  orb: { position: 'absolute', alignSelf: 'center', top: '42%', width: 420, height: 420, borderRadius: 210, overflow: 'hidden' },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 },
   close: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.06)' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', rowGap: 18, marginTop: 34, paddingHorizontal: 16, maxWidth: 460, alignSelf: 'center' },
-  cell: { width: '33.3%', alignItems: 'center' },
-  tile: { width: 76, height: 76, borderRadius: 38 },
-  tileHero: { borderColor: 'rgba(255,140,90,0.7)', borderWidth: 1.5 },
-  tileIn: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  label: { fontFamily: font.bodySemi, fontSize: 14, color: color.text },
-  bottom: { flex: 1, alignItems: 'center', justifyContent: 'flex-end' },
-  micWrap: { width: 150, height: 150, alignItems: 'center', justifyContent: 'center' },
-  micGlow: { position: 'absolute', width: 140, height: 140, borderRadius: 70, overflow: 'hidden' },
-  mic: { width: 124, height: 124, borderRadius: 62, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'rgba(255,190,140,0.8)' },
+  publish: { height: 40, paddingHorizontal: 18, borderRadius: radius.pill, overflow: 'hidden', justifyContent: 'center', minWidth: 90, alignItems: 'center' },
+  publishText: { fontFamily: font.bodySemi, fontSize: 15, color: '#fff' },
+  body: { paddingHorizontal: 16, gap: 16, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  writeRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  input: { flex: 1, minHeight: 70, fontFamily: font.body, fontSize: 17, lineHeight: 24, color: color.text, paddingTop: 10 },
+  thumb: { width: 110, height: 140, borderRadius: radius.sm, overflow: 'hidden', backgroundColor: '#140F24' },
+  thumbX: { position: 'absolute', top: 6, right: 6, width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(7,8,15,0.7)', alignItems: 'center', justifyContent: 'center' },
+  opt: { height: 46, borderRadius: radius.sm, paddingHorizontal: 14, fontFamily: font.body, fontSize: 16, color: color.text, backgroundColor: 'rgba(255,255,255,0.06)' },
+  studio: { paddingVertical: 18, paddingHorizontal: 14 },
+  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tool: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 42, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  toolOn: { borderColor: 'rgba(255,178,63,0.6)', backgroundColor: 'rgba(255,178,63,0.1)' },
+  toolText: { fontFamily: font.bodySemi, fontSize: 14, color: color.text },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { height: 36, paddingHorizontal: 14, borderRadius: radius.pill, justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  chipOn: { borderColor: 'rgba(255,140,90,0.7)', backgroundColor: 'rgba(255,122,26,0.15)' },
+  chipText: { fontFamily: font.bodySemi, fontSize: 13, color: color.textSoft },
 });
