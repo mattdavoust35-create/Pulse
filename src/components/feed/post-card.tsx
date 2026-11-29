@@ -18,9 +18,9 @@ import { VoicePlayer } from './voice-player';
 const ago = (m: number) => (m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`);
 const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1).replace('.0', '')} k` : String(n));
 
-type CardProps = { post: Post; lit?: boolean; onFlame?: (on: boolean) => void; onDelete?: () => void; mine?: boolean };
+type CardProps = { post: Post; lit?: boolean; onFlame?: (on: boolean) => void; onDelete?: () => void; onMore?: () => void; mine?: boolean };
 
-export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, mine }: CardProps) {
+export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, onMore, mine }: CardProps) {
   const toast = useToast();
   const { author } = post;
   const track = post.voice ? { id: post.id, voice: post.voice, author, title: post.text || post.question?.prompt || `Vocal de ${author.name}` } : null;
@@ -52,7 +52,7 @@ export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, m
             <Text style={styles.badgeText}>{post.ephemeralHoursLeft} h</Text>
           </View>
         ) : (
-          <Pressable hitSlop={10} accessibilityLabel="Plus d'options" onPress={() => (mine && onDelete ? onDelete() : toast('Signaler, masquer, bloquer : phase 6'))}>
+          <Pressable hitSlop={10} accessibilityLabel="Plus d'options" onPress={() => (mine && onDelete ? onDelete() : onMore ? onMore() : toast('Exemple : rien à signaler ici'))}>
             <Icon.More size={20} color={color.textSoft} />
           </Pressable>
         )}

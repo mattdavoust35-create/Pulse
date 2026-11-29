@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
+import { signMedia } from './api';
 import { supabase } from './supabase';
 
 export type Profile = {
@@ -32,7 +33,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
     const { data } = await supabase.from('pulse_profiles').select('*').eq('id', s.user.id).maybeSingle();
-    setProfile((data as Profile) ?? null);
+    const p = (data as Profile) ?? null;
+    if (p) await signMedia([p.avatar_path, p.voice_bio_path]);
+    setProfile(p);
   }, []);
 
   useEffect(() => {

@@ -10,6 +10,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { PlayerProvider } from '@/audio/player';
+import { SheetProvider } from '@/components/ui/sheet';
 import { ToastProvider } from '@/components/ui/toast';
 import '@/lib/invite'; // reads ?invite= from the address before the router changes it
 import { SessionProvider, useSession } from '@/lib/session';
@@ -34,7 +35,9 @@ export default function RootLayout() {
             <ToastProvider>
               <StatusBar style="light" />
               <SessionProvider>
-                <AppStack />
+                <SheetProvider>
+                  <AppStack />
+                </SheetProvider>
               </SessionProvider>
             </ToastProvider>
           </PlayerProvider>
@@ -56,6 +59,7 @@ function AppStack() {
         <Stack.Screen name="compose" options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="post/[id]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="profile-edit" options={{ animation: 'fade_from_bottom' }} />
+        <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="notifications" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="messages" options={{ animation: 'slide_from_right' }} />
       </Stack.Protected>

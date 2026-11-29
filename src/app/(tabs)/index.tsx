@@ -12,10 +12,12 @@ import { Wordmark } from '@/components/ui/logo';
 import { Pills } from '@/components/ui/pills';
 import { Backdrop, Column } from '@/components/ui/screen';
 import { PostSkeleton } from '@/components/ui/skeleton';
+import { useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { posts as samples, stories } from '@/data/mock';
 import type { FeedKey, Post } from '@/data/types';
 import { deletePost, fetchFeed, setFlame } from '@/lib/api';
+import { openSafetySheet } from '@/lib/safety';
 import { useSession } from '@/lib/session';
 import { color, font, TAB_BAR_SPACE, type } from '@/theme/tokens';
 
@@ -31,6 +33,7 @@ type Row = { kind: 'post'; post: Post } | { kind: 'samples' } | { kind: 'empty' 
 export default function Home() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
+  const sheet = useSheet();
   const { session } = useSession();
   const me = session?.user.id ?? '';
   const [feed, setFeed] = useState<FeedKey>('foryou');
@@ -156,6 +159,14 @@ export default function Home() {
                   onFlame={item.post.real ? (on) => flame(item.post.id, on) : undefined}
                   mine={item.post.authorId === me}
                   onDelete={() => remove(item.post.id)}
+                  onMore={
+                    item.post.real && item.post.authorId
+                      ? () =>
+                          openSafetySheet(sheet, toast, me, { id: item.post.authorId!, name: item.post.author.name }, { postId: item.post.id }, () =>
+                            setReal((r) => (r ?? []).filter((p) => p.authorId !== item.post.authorId)),
+                          )
+                      : undefined
+                  }
                 />
               </Animated.View>
             ) : item.kind === 'empty' ? (

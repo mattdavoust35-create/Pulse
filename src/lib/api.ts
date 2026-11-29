@@ -3,7 +3,27 @@ import type { Profile } from './session';
 import { supabase } from './supabase';
 import type { FeedKey, Post, User, Voice } from '@/data/types';
 
-export const mediaUrl = (path: string) => `${SUPABASE_URL}/storage/v1/object/public/${MEDIA_BUCKET}/${path.split('/').map(encodeURIComponent).join('/')}`;
+// Media are private: every file is read through a signed URL valid for a few hours.
+const SIGN_SECONDS = 6 * 3600;
+const signed = new Map<string, { url: string; at: number }>();
+
+/** Signs every path not already signed recently, in one request. Call before mediaUrl(). */
+export async function signMedia(paths: (string | null | undefined)[]) {
+  const now = Date.now();
+  const todo = [...new Set(paths.filter((p): p is string => !!p))].filter((p) => {
+    const s = signed.get(p);
+    return !s || now - s.at > (SIGN_SECONDS - 3600) * 1000;
+  });
+  if (!todo.length) return;
+  const { data } = await supabase.storage.from(MEDIA_BUCKET).createSignedUrls(todo, SIGN_SECONDS);
+  (data ?? []).forEach((d) => {
+    if (d.signedUrl && d.path) signed.set(d.path, { url: d.signedUrl, at: now });
+  });
+}
+
+/** Signed URL of a media path (empty until signMedia has run for it). */
+export const mediaUrl = (path: string) => signed.get(path)?.url ?? '';
+void SUPABASE_URL;
 
 export const toUser = (p: Pick<Profile, 'id' | 'name' | 'handle' | 'tint'> & { avatar_path?: string | null }): User => ({
   id: p.id,
@@ -56,6 +76,7 @@ export async function fetchFeed(feed: FeedKey, me: string): Promise<{ posts: Pos
   const { data, error } = await q;
   if (error) throw error;
   const rows = (data ?? []) as unknown as PostRow[];
+  await signMedia(rows.flatMap((r) => [...r.media_paths, r.voice_path, r.author.avatar_path]));
   const ids = rows.map((r) => r.id);
   const lit = new Set<string>();
   if (ids.length) {
@@ -74,6 +95,8 @@ export async function fetchPost(id: string, me: string): Promise<{ post: Post; l
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
+  const row = data as unknown as PostRow;
+  await signMedia([...row.media_paths, row.voice_path, row.author.avatar_path]);
   const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).eq('post_id', id);
   return { post: toPost(data as unknown as PostRow, 'foryou'), lit: !!mine?.length };
 }
@@ -135,6 +158,7 @@ export async function fetchComments(postId: string): Promise<Comment[]> {
     .eq('post_id', postId)
     .order('created_at', { ascending: true });
   if (error) throw error;
+  await signMedia((data ?? []).flatMap((r) => [r.voice_path as string | null, (r.author as Profile).avatar_path]));
   return (data ?? []).map((r) => ({
     id: r.id as string,
     parentId: (r.parent_id as string) ?? null,
@@ -187,6 +211,7 @@ export async function fetchUserPosts(id: string, me: string): Promise<{ posts: P
     .limit(30);
   if (error) throw error;
   const rows = (data ?? []) as unknown as PostRow[];
+  await signMedia(rows.flatMap((r) => [...r.media_paths, r.voice_path, r.author.avatar_path]));
   const lit = new Set<string>();
   if (rows.length) {
     const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).in('post_id', rows.map((r) => r.id));
@@ -195,7 +220,7 @@ export async function fetchUserPosts(id: string, me: string): Promise<{ posts: P
   return { posts: rows.map((r) => toPost(r, 'foryou')), lit };
 }
 
-export async function createProfile(me: string, name: string, handle: string, tint: string[]) {
-  const { error } = await supabase.from('pulse_profiles').insert({ id: me, name: name.trim(), handle: handle.trim().toLowerCase(), tint });
+export async function createProfile(me: string, name: string, handle: string, tint: string[], birthDate: string) {
+  const { error } = await supabase.from('pulse_profiles').insert({ id: me, name: name.trim(), handle: handle.trim().toLowerCase(), tint, birth_date: birthDate });
   if (error) throw error;
 }

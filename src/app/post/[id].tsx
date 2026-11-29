@@ -11,10 +11,12 @@ import { Avatar } from '@/components/ui/avatar';
 import { Icon } from '@/components/ui/icons';
 import { Pills } from '@/components/ui/pills';
 import { Backdrop } from '@/components/ui/screen';
+import { useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { VoiceCapture } from '@/components/ui/voice-capture';
 import type { Post } from '@/data/types';
 import { addComment, fetchComments, fetchPost, setFlame, toUser, type Comment } from '@/lib/api';
+import { openSafetySheet } from '@/lib/safety';
 import { useSession } from '@/lib/session';
 import { color, font, radius, type } from '@/theme/tokens';
 
@@ -26,6 +28,7 @@ export default function PostScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const toast = useToast();
+  const sheet = useSheet();
   const { playQueue } = usePlayer();
   const { session, profile } = useSession();
   const meId = session?.user.id ?? '';
@@ -108,7 +111,13 @@ export default function PostScreen() {
           ListHeaderComponent={
             <View>
               {post ? (
-                <PostCard post={post} lit={lit} onFlame={async (on) => { setLit(on); try { await setFlame(id, meId, on); } catch { setLit(!on); } }} />
+                <PostCard
+                  post={post}
+                  mine={post.authorId === meId}
+                  onDelete={undefined}
+                  onMore={post.authorId && post.authorId !== meId ? () => openSafetySheet(sheet, toast, meId, { id: post.authorId!, name: post.author.name }, { postId: post.id }, () => router.back()) : undefined}
+                  lit={lit}
+                  onFlame={async (on) => { setLit(on); try { await setFlame(id, meId, on); } catch { setLit(!on); } }} />
               ) : (
                 <ActivityIndicator color={color.orange} style={{ margin: 30 }} />
               )}
@@ -141,9 +150,22 @@ export default function PostScreen() {
                     <Text style={type.body}>{c.text}</Text>
                   </View>
                 ) : null}
-                <Pressable onPress={() => setReplyTo(c)} hitSlop={6} style={{ alignSelf: 'flex-start' }}>
-                  <Text style={styles.replyBtn}>Répondre</Text>
-                </Pressable>
+                <View style={{ flexDirection: 'row', gap: 16 }}>
+                  <Pressable onPress={() => setReplyTo(c)} hitSlop={6}>
+                    <Text style={styles.replyBtn}>Répondre</Text>
+                  </Pressable>
+                  {c.authorId !== meId ? (
+                    <Pressable
+                      hitSlop={6}
+                      onPress={() =>
+                        openSafetySheet(sheet, toast, meId, { id: c.authorId, name: c.author.name }, { commentId: c.id }, () =>
+                          setComments((cs) => (cs ?? []).filter((x) => x.authorId !== c.authorId)),
+                        )
+                      }>
+                      <Text style={styles.replyBtn}>Signaler</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               </View>
             </View>
           )}

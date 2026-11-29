@@ -22,17 +22,20 @@ export default function Onboarding() {
   const [handle, setHandle] = useState('');
   const [touched, setTouched] = useState(false);
   const [tint, setTint] = useState(TINTS[0]);
+  const [birth, setBirth] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const h = touched ? handle : slug(name);
-  const ok = name.trim().length >= 1 && /^[a-z0-9._]{3,24}$/.test(h);
+  const bd = parseBirth(birth);
+  const tooYoung = !!bd && bd > new Date(new Date().getFullYear() - 15, new Date().getMonth(), new Date().getDate());
+  const ok = name.trim().length >= 1 && /^[a-z0-9._]{3,24}$/.test(h) && !!bd && !tooYoung;
 
   const save = async () => {
     if (!session) return;
     setBusy(true);
     setErr(null);
     try {
-      await createProfile(session.user.id, name, h, tint);
+      await createProfile(session.user.id, name, h, tint, bd!.toISOString().slice(0, 10));
       await acceptPendingInvite().catch(() => {});
       await refreshProfile();
     } catch (e) {
@@ -54,6 +57,8 @@ export default function Onboarding() {
           </View>
           <Field label="Ton prénom ou ton nom" value={name} onChangeText={setName} maxLength={40} placeholder="Matthis" />
           <Field label="Ton @pseudo (lettres, chiffres, . et _)" value={h} onChangeText={(t) => { setTouched(true); setHandle(t.toLowerCase().replace(/[^a-z0-9._]/g, '')); }} autoCapitalize="none" maxLength={24} placeholder="matthis.d" />
+          <Field label="Ta date de naissance (JJ/MM/AAAA)" value={birth} onChangeText={(t) => setBirth(maskDate(t))} keyboardType="number-pad" maxLength={10} placeholder="14/03/2004" />
+          {tooYoung ? <Text style={styles.err}>Pulse est réservé aux 15 ans et plus.</Text> : <Text style={styles.small}>Elle n’est jamais affichée. Pulse est réservé aux 15 ans et plus.</Text>}
           <Text style={styles.label}>Tes couleurs</Text>
           <View style={styles.tints}>
             {TINTS.map((t) => (
@@ -73,7 +78,22 @@ export default function Onboarding() {
   );
 }
 
+function maskDate(t: string) {
+  const d = t.replace(/\D/g, '').slice(0, 8);
+  return [d.slice(0, 2), d.slice(2, 4), d.slice(4, 8)].filter(Boolean).join('/');
+}
+
+function parseBirth(s: string): Date | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
+  if (!m) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (date.getUTCDate() !== d || date.getUTCMonth() !== mo - 1 || y < 1900 || date > new Date()) return null;
+  return date;
+}
+
 const styles = StyleSheet.create({
+  small: { fontFamily: font.body, fontSize: 12, color: color.textMute, marginTop: -8 },
   wrap: { paddingHorizontal: 20, gap: 16, maxWidth: 480, width: '100%', alignSelf: 'center' },
   label: { fontFamily: font.bodySemi, fontSize: 13, color: color.textSoft },
   tints: { flexDirection: 'row', gap: 12, flexWrap: 'wrap' },

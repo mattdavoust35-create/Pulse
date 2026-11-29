@@ -21,7 +21,7 @@ import { color, font, gradient, radius, TAB_BAR_SPACE, type } from '@/theme/toke
 export default function Profile() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
-  const { profile, signOut, session } = useSession();
+  const { profile, session } = useSession();
   const [stats, setStats] = useState({ posts: 0, followers: 0, following: 0 });
   const [posts, setPosts] = useState<Post[]>([]);
   const [lit, setLit] = useState<Set<string>>(new Set());
@@ -139,8 +139,8 @@ export default function Profile() {
               </Pressable>
             )}
 
-            <Pressable onPress={signOut} style={styles.out} accessibilityRole="button">
-              <Text style={styles.outText}>Se déconnecter</Text>
+            <Pressable onPress={() => router.push('/settings')} style={styles.out} accessibilityRole="button">
+              <Text style={styles.outText}>Réglages, confidentialité et compte</Text>
             </Pressable>
           </View>
         </Column>
