@@ -43,7 +43,7 @@ export default function Auth() {
       });
       if (error) throw error;
       setMode('code');
-      setMsg({ text: 'C’est envoyé. Entre le code reçu par e-mail (ou clique sur le lien du mail depuis ce téléphone).' });
+      setMsg({ text: 'C’est envoyé. Dans le mail, touche « Se connecter ». Si ça ne t’ouvre pas Pulse connecté : appuie longtemps sur « Se connecter », copie le lien et colle-le ici.' });
     } catch (e) {
       setMsg({ text: frenchError(e), bad: true });
     } finally {
@@ -72,7 +72,13 @@ export default function Auth() {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
       } else {
-        const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: mode === 'code' ? 'email' : 'signup' });
+        const c = code.trim();
+        // the e-mail may hold a link instead of a code: pasting it here opens it in this same app
+        if (/^https?:\/\//.test(c) && Platform.OS === 'web') {
+          window.location.href = c;
+          return;
+        }
+        const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: c, type: mode === 'code' ? 'email' : 'signup' });
         if (error) throw error;
       }
     } catch (e) {
@@ -112,7 +118,7 @@ export default function Auth() {
                   <Field label="Mot de passe (facultatif)" value={password} onChangeText={setPassword} secureTextEntry autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} placeholder="••••••••" />
                 </>
               ) : (
-                <Field label="Code reçu par e-mail" value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" placeholder="123456" maxLength={10} />
+                <Field label="Code reçu, ou lien « Se connecter » copié depuis le mail" value={code} onChangeText={setCode} autoCapitalize="none" autoComplete="one-time-code" placeholder="123456 ou https://…" maxLength={2000} />
               )}
               {msg ? <Text style={[styles.msg, msg.bad && { color: '#FF8A7A' }]}>{msg.text}</Text> : null}
               {(mode === 'signin' || mode === 'signup') && password.length === 0 ? (

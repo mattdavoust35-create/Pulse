@@ -9,9 +9,11 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     storage: Platform.OS === 'web' ? undefined : AsyncStorage,
     autoRefreshToken: true,
     persistSession: true,
-    // on the web, Apple sign-in comes back to the page with a code in the URL
+    // on the web, e-mail links and Apple sign-in come back with the session in the URL.
+    // "implicit" keeps working when the e-mail link opens in another browser than the one
+    // that asked for it (PKCE would need the same browser).
     detectSessionInUrl: Platform.OS === 'web',
-    flowType: 'pkce',
+    flowType: 'implicit',
   },
 });
 
