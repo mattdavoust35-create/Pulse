@@ -33,6 +33,8 @@ export type Post = {
   authorId?: string;
   createdAt?: string;
   chain?: boolean; // voice chain: others add their voice, listened in a row
+  video?: { url: string; duration: number };
+  mirrorOf?: { id: string; text: string; authorName: string } | null;
   authorHandle?: string;
   voice?: Voice;
   poll?: { question: string; options: { label: string; votes: number }[]; myVote?: number | null };

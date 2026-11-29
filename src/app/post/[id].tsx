@@ -1,3 +1,5 @@
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -38,6 +40,7 @@ export default function PostScreen() {
   const [filter, setFilter] = useState<Filter>('all');
   const [text, setText] = useState('');
   const [voice, setVoice] = useState<Recording | null>(null);
+  const [image, setImage] = useState<{ uri: string; type: string } | null>(null);
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
   const [sending, setSending] = useState(false);
 
@@ -81,13 +84,23 @@ export default function PostScreen() {
 
   const voices = (comments ?? []).filter((c) => c.voice);
 
+  const pickImage = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (res.canceled) return;
+    const a = res.assets[0];
+    if (a.fileSize && a.fileSize > 10 * 1024 * 1024) return toast('Image trop lourde : 10 Mo maximum');
+    setImage({ uri: a.uri, type: a.mimeType ?? 'image/jpeg' });
+  };
+  const empty = !text.trim() && !voice && !image;
+
   const send = async () => {
-    if (!text.trim() && !voice) return;
+    if (empty) return;
     setSending(true);
     try {
-      await addComment(meId, id, { text, voice: voice ?? undefined, parentId: replyTo ? replyTo.id : null });
+      await addComment(meId, id, { text, voice: voice ?? undefined, image: image ?? undefined, parentId: replyTo ? replyTo.id : null });
       setText('');
       setVoice(null);
+      setImage(null);
       setReplyTo(null);
       setComments(await fetchComments(id));
     } catch (e) {
@@ -154,6 +167,9 @@ export default function PostScreen() {
                   {c.isEcho ? <Text style={styles.echo}>Écho</Text> : null}
                 </View>
                 {c.voice ? <VoicePlayer track={{ id: 'c-' + c.id, voice: c.voice, author: c.author, title: `Vocal de ${c.author.name}` }} compact /> : null}
+                {c.image ? (
+                  <Image source={{ uri: c.image }} style={styles.cImage} contentFit="cover" accessibilityLabel={`Image de ${c.author.name}`} />
+                ) : null}
                 {c.text ? (
                   <View style={styles.bubble}>
                     <Text style={type.body}>{c.text}</Text>
@@ -198,11 +214,22 @@ export default function PostScreen() {
               </Pressable>
             </View>
           ) : null}
+          {image ? (
+            <View style={styles.preview}>
+              <Image source={{ uri: image.uri }} style={styles.previewImg} contentFit="cover" />
+              <Pressable onPress={() => setImage(null)} accessibilityLabel="Retirer l’image" style={styles.previewX}>
+                <Icon.Close size={14} />
+              </Pressable>
+            </View>
+          ) : null}
           {voice ? <VoiceCapture me={me} value={voice} onChange={setVoice} size="compact" maxSeconds={120} /> : null}
           <View style={styles.bar}>
             {!voice ? <VoiceCapture me={me} value={null} onChange={setVoice} size="compact" maxSeconds={120} /> : null}
+            <Pressable onPress={pickImage} accessibilityLabel="Ajouter une photo ou un GIF" style={styles.pic}>
+              <Icon.Camera size={20} color={image ? color.amber : color.text} />
+            </Pressable>
             <TextInput value={text} onChangeText={setText} placeholder="Répondre…" placeholderTextColor={color.textMute} style={styles.input} maxLength={1000} multiline accessibilityLabel="Commentaire" />
-            <Pressable onPress={send} disabled={sending || (!text.trim() && !voice)} accessibilityLabel="Envoyer" style={[styles.send, (sending || (!text.trim() && !voice)) && { opacity: 0.4 }]}>
+            <Pressable onPress={send} disabled={sending || empty} accessibilityLabel="Envoyer" style={[styles.send, (sending || empty) && { opacity: 0.4 }]}>
               {sending ? <ActivityIndicator color="#fff" size="small" /> : <Icon.Share size={20} />}
             </Pressable>
           </View>
@@ -224,6 +251,11 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   echo: { fontFamily: font.bodySemi, fontSize: 11, color: color.amber, backgroundColor: 'rgba(255,178,63,0.12)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden' },
   bubble: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  cImage: { width: 220, maxWidth: '100%', aspectRatio: 1, borderRadius: 14, backgroundColor: '#140F24' },
+  preview: { width: 74, height: 74, borderRadius: 12, overflow: 'hidden', marginLeft: 6 },
+  previewImg: { width: '100%', height: '100%' },
+  previewX: { position: 'absolute', top: 4, right: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(7,8,15,0.7)', alignItems: 'center', justifyContent: 'center' },
+  pic: { width: 44, height: 52, alignItems: 'center', justifyContent: 'center' },
   replyBtn: { fontFamily: font.bodySemi, fontSize: 12, color: color.textMute },
   composer: { paddingHorizontal: 12, paddingTop: 10, gap: 8, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)', backgroundColor: 'rgba(7,8,15,0.92)' },
   replying: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 6 },

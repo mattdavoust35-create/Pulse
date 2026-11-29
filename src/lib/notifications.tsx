@@ -8,7 +8,7 @@ import { supabase } from './supabase';
 
 export type Notif = {
   id: string;
-  kind: 'flame' | 'comment' | 'reply' | 'echo' | 'follow' | 'vote';
+  kind: 'flame' | 'comment' | 'reply' | 'echo' | 'follow' | 'vote' | 'mirror';
   actor: User;
   actorHandle: string;
   postId: string | null;

@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useState } from 'react';
@@ -69,9 +70,23 @@ export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, o
         )}
       </View>
 
+      {post.mirrorOf ? (
+        <Pressable
+          onPress={() => post.mirrorOf && router.push({ pathname: '/post/[id]', params: { id: post.mirrorOf.id } })}
+          accessibilityRole="link"
+          accessibilityLabel={`En réponse au Pulse de ${post.mirrorOf.authorName}`}
+          style={styles.mirror}>
+          <Icon.Comment size={14} color={color.amber} />
+          <Text style={styles.mirrorText} numberOfLines={2}>
+            En réponse à <Text style={{ color: color.amber }}>{post.mirrorOf.authorName}</Text>
+            {post.mirrorOf.text ? ` : « ${post.mirrorOf.text.slice(0, 90)} »` : ''}
+          </Text>
+        </Pressable>
+      ) : null}
       {post.live ? <LiveBlock post={post} /> : null}
       {post.question ? <QuestionBlock post={post} /> : null}
       {post.text && !post.question && !(post.poll && post.poll.question === post.text) ? <Text style={[type.body, styles.text]}>{post.text}</Text> : null}
+      {post.video ? <PostVideo url={post.video.url} /> : null}
       {post.images ? <Photos urls={post.images} hasVoice={!!post.voice} /> : post.media ? <Media keys={post.media} hasVoice={!!post.voice} /> : null}
       {track ? (
         <View style={{ marginTop: space.md }}>
@@ -85,6 +100,18 @@ export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, o
     </Glass>
   );
 });
+
+/** A posted video: plays inline, no autoplay with sound. Native controls handle play/fullscreen. */
+function PostVideo({ url }: { url: string }) {
+  const player = useVideoPlayer(url, (p) => {
+    p.loop = false;
+  });
+  return (
+    <View style={[styles.media, { aspectRatio: 4 / 5, backgroundColor: '#000' }]}>
+      <VideoView player={player} style={{ width: '100%', height: '100%' }} contentFit="contain" nativeControls />
+    </View>
+  );
+}
 
 function Media({ keys, hasVoice }: { keys: Post['media'] & {}; hasVoice: boolean }) {
   const { width } = useWindowDimensions();
@@ -360,6 +387,17 @@ function Actions({ post, lit: litProp, onFlame }: { post: Post; lit?: boolean; o
         <Text style={styles.actText}>{k(post.stats.comments)}</Text>
       </Pressable>
       {post.real ? <EchoButton post={post} /> : null}
+      {post.real ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Répondre par un Pulse"
+          onPress={() => router.push({ pathname: '/compose', params: { mirror: post.id } })}
+          hitSlop={6}
+          style={styles.act}>
+          <Icon.Sparkle size={19} color={color.textSoft} />
+          <Text style={styles.actText}>Miroir</Text>
+        </Pressable>
+      ) : null}
       {post.stats.listens ? (
         <View style={styles.act} accessibilityLabel={`${post.stats.listens} écoutes`}>
           <Icon.Headphones size={20} color={color.textSoft} />
@@ -394,7 +432,7 @@ const styles = StyleSheet.create({
   livePill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.live, paddingHorizontal: 10, height: 24, borderRadius: radius.pill },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff' },
   livePillText: { fontFamily: font.bodySemi, fontSize: 11, color: '#fff', letterSpacing: 0.6 },
-  speakers: { flexDirection: 'row', gap: 18, marginTop: space.lg },
+  speakers: { flexDirection: 'row', gap: 16, marginTop: space.lg, flexWrap: 'wrap' },
   join: { marginTop: space.lg, height: 48, borderRadius: radius.pill, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   joinText: { fontFamily: font.bodySemi, fontSize: 15, color: '#fff' },
   question: { marginTop: space.md, borderRadius: radius.md, overflow: 'hidden', padding: space.lg, gap: 8, borderWidth: 1, borderColor: 'rgba(255,178,63,0.25)' },
@@ -414,10 +452,12 @@ const styles = StyleSheet.create({
   chainBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, borderRadius: radius.pill, backgroundColor: 'rgba(255,122,26,0.85)' },
   chainGhost: { backgroundColor: 'rgba(255,255,255,0.08)' },
   chainBtnText: { fontFamily: font.bodySemi, fontSize: 13, color: '#fff' },
+  mirror: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: space.md, padding: 10, borderRadius: radius.sm, backgroundColor: 'rgba(255,178,63,0.07)', borderLeftWidth: 2, borderLeftColor: color.amber },
+  mirrorText: { flex: 1, fontFamily: font.body, fontSize: 13, lineHeight: 18, color: color.textSoft },
   modalBack: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)' },
   modalWrap: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16 },
   modal: { width: '100%', maxWidth: 440, padding: 20 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: space.lg },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: space.lg, flexWrap: 'wrap' },
   act: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 },
   actText: { fontFamily: font.bodySemi, fontSize: 14, color: color.textSoft, fontVariant: ['tabular-nums'] },
 });

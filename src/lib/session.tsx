@@ -16,6 +16,8 @@ export type Profile = {
   voice_bio_duration: number | null;
   voice_bio_peaks: number[] | null;
   passions: string[];
+  banner_path: string | null;
+  theme: string | null;
 };
 
 type Ctx = { ready: boolean; session: Session | null; profile: Profile | null; refreshProfile: () => Promise<void>; signOut: () => Promise<void> };
@@ -34,7 +36,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     const { data } = await supabase.from('pulse_profiles').select('*').eq('id', s.user.id).maybeSingle();
     const p = (data as Profile) ?? null;
-    if (p) await signMedia([p.avatar_path, p.voice_bio_path]);
+    if (p) await signMedia([p.avatar_path, p.voice_bio_path, p.banner_path]);
     setProfile(p);
   }, []);
 

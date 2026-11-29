@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PostCard } from '@/components/feed/post-card';
 import { VoicePlayer } from '@/components/feed/voice-player';
+import { ProfileBanner } from '@/components/profile/banner';
 import { Avatar } from '@/components/ui/avatar';
 import { Icon } from '@/components/ui/icons';
 import { tap } from '@/components/ui/pills';
@@ -72,7 +73,6 @@ export default function UserProfile() {
     );
 
   const user = toUser(p);
-  const tint = [p.tint[0] ?? '#FF7A1A', p.tint[1] ?? '#8B5CF6'] as const;
 
   const toggleFollow = async () => {
     tap();
@@ -90,10 +90,7 @@ export default function UserProfile() {
   return (
     <Backdrop>
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }} showsVerticalScrollIndicator={false}>
-        <View style={[styles.banner, { height: 170 + insets.top }]}>
-          <LinearGradient colors={[tint[0], tint[1], '#FF3D8B']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-          <LinearGradient colors={['rgba(7,8,15,0)', color.bg]} start={{ x: 0.5, y: 0.3 }} end={{ x: 0.5, y: 1 }} style={StyleSheet.absoluteFill} />
-        </View>
+        <ProfileBanner height={190 + insets.top} theme={p.theme} photo={p.banner_path ? mediaUrl(p.banner_path) : undefined} />
         <View style={[styles.topBar, { top: insets.top + 8 }]}>
           <Pressable accessibilityLabel="Retour" onPress={back} style={styles.round}><Icon.Share size={20} /></Pressable>
           <Pressable accessibilityLabel="Signaler ou bloquer" onPress={() => openSafetySheet(sheet, toast, me, { id: p.id, name: p.name }, { profileId: p.id }, back)} style={[styles.round, { transform: [] }]}>
@@ -187,7 +184,6 @@ function Stat({ n, label }: { n: number; label: string }) {
 }
 
 const styles = StyleSheet.create({
-  banner: { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0.85 },
   topBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', zIndex: 2 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(7,8,15,0.5)', transform: [{ scaleX: -1 }] },
   body: { paddingHorizontal: 16, paddingTop: 110 },

@@ -11,16 +11,29 @@ import { Avatar } from '@/components/ui/avatar';
 import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icons';
 import { tap } from '@/components/ui/pills';
-import { Soon } from '@/components/ui/soon';
 import { useToast } from '@/components/ui/toast';
 import { VoiceCapture } from '@/components/ui/voice-capture';
-import { createPost, toUser } from '@/lib/api';
+import { createPost, fetchPost, toUser } from '@/lib/api';
+import type { Post } from '@/data/types';
 import { myCommunities } from '@/lib/communities';
 import { useSession } from '@/lib/session';
 import { color, font, gradient, radius, type } from '@/theme/tokens';
 
 
-/** Create a Pulse: text, up to 4 photos, a real voice recording, an optional poll, 24 h mode. */
+/** Create a Pulse: text, up to 4 photos or one video, a real voice recording, an optional poll, 24 h mode.
+ *  With ?mirror=<postId> it becomes a Miroir: a Pulse that answers another Pulse. */
+const VIDEO_MAX_S = 60;
+/** The browser picker gives no duration: read it from the file's metadata. */
+const webVideoSeconds = (uri: string) =>
+  new Promise<number>((resolve) => {
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => resolve(Number.isFinite(v.duration) ? v.duration : 0);
+    v.onerror = () => resolve(0);
+    v.src = uri;
+  });
+const VIDEO_MAX_BYTES = 25 * 1024 * 1024;
+
 export default function Compose() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
@@ -31,7 +44,9 @@ export default function Compose() {
   const [poll, setPoll] = useState<string[] | null>(null);
   const [ephemeral, setEphemeral] = useState(false);
   const [chain, setChain] = useState(false);
-  const params = useLocalSearchParams<{ community?: string }>();
+  const [video, setVideo] = useState<{ uri: string; type: string; duration: number } | null>(null);
+  const params = useLocalSearchParams<{ community?: string; mirror?: string }>();
+  const [mirror, setMirror] = useState<Post | null>(null);
   const [mine, setMine] = useState<{ id: string; slug: string; name: string }[]>([]);
   const [community, setCommunity] = useState<{ id: string; slug: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,6 +57,10 @@ export default function Compose() {
       if (params.community) setCommunity(list.find((c) => c.slug === params.community) ?? null);
     });
   }, [session, params.community]);
+  useEffect(() => {
+    if (!session || !params.mirror) return;
+    fetchPost(params.mirror, session.user.id).then((r) => setMirror(r?.post ?? null));
+  }, [session, params.mirror]);
   if (!session || !profile) return null;
   const me = toUser(profile);
 
@@ -59,8 +78,31 @@ export default function Compose() {
     if (!res.canceled) setImages((cur) => [...cur, { uri: res.assets[0].uri, type: res.assets[0].mimeType ?? 'image/jpeg' }].slice(0, 4));
   };
 
+  const pickVideo = async () => {
+    tap();
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], videoMaxDuration: VIDEO_MAX_S, quality: 1 });
+    if (res.canceled) return;
+    const a = res.assets[0];
+    // native pickers give milliseconds; the web picker gives seconds (or 0 when it could not read it)
+    let seconds = Platform.OS === 'web' ? a.duration ?? 0 : (a.duration ?? 0) / 1000;
+    if (!seconds && Platform.OS === 'web') seconds = await webVideoSeconds(a.uri);
+    if (seconds > VIDEO_MAX_S + 1) return toast(`Vidéo trop longue : ${VIDEO_MAX_S} s maximum`);
+    if (a.fileSize && a.fileSize > VIDEO_MAX_BYTES) return toast('Vidéo trop lourde : 25 Mo maximum');
+    let type = a.mimeType ?? 'video/mp4';
+    if (!/^video\/(mp4|quicktime|webm)$/.test(type)) {
+      if (Platform.OS === 'web') return toast('Format non pris en charge : MP4, MOV ou WebM');
+      type = 'video/mp4';
+    }
+    if (Platform.OS === 'web' && !a.fileSize) {
+      const blob = await (await fetch(a.uri)).blob();
+      if (blob.size > VIDEO_MAX_BYTES) return toast('Vidéo trop lourde : 25 Mo maximum');
+    }
+    setImages([]);
+    setVideo({ uri: a.uri, type, duration: Math.round(seconds * 10) / 10 });
+  };
+
   const pollOk = !poll || (poll.filter((o) => o.trim()).length >= 2 && text.trim().length > 0);
-  const canPost = (text.trim() || images.length || voice) && pollOk && !busy;
+  const canPost = (text.trim() || images.length || voice || video) && pollOk && !busy;
 
   const publish = async () => {
     if (!canPost) return;
@@ -68,7 +110,9 @@ export default function Compose() {
     try {
       await createPost(session.user.id, {
         text,
-        images,
+        images: video ? [] : images,
+        video: video ?? undefined,
+        mirrorOf: mirror?.id,
         voice: voice ?? undefined,
         poll: poll ? { question: text.trim(), options: poll.map((o) => o.trim()).filter(Boolean) } : undefined,
         ephemeral,
@@ -94,7 +138,7 @@ export default function Compose() {
           <Pressable accessibilityLabel="Fermer" onPress={() => router.back()} style={styles.close}>
             <Icon.Close size={22} />
           </Pressable>
-          <Text style={type.h2}>Créer un Pulse</Text>
+          <Text style={type.h2}>{mirror ? 'Miroir' : 'Créer un Pulse'}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Publier" disabled={!canPost} onPress={publish} style={[styles.publish, !canPost && { opacity: 0.4 }]}>
             <LinearGradient colors={gradient.warm} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
             {busy ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.publishText}>Publier</Text>}
@@ -102,6 +146,17 @@ export default function Compose() {
         </View>
 
         <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
+          {mirror ? (
+            <View style={styles.mirror}>
+              <Text style={type.tiny}>En réponse au Pulse de {mirror.author.name}</Text>
+              <Text style={[type.small, { color: color.text }]} numberOfLines={3}>
+                {mirror.text || mirror.question?.prompt || (mirror.voice ? 'Vocal' : mirror.images ? 'Photo' : 'Pulse')}
+              </Text>
+              <Pressable onPress={() => setMirror(null)} hitSlop={6}>
+                <Text style={[type.tiny, { color: color.amber }]}>Ne plus répondre à ce Pulse</Text>
+              </Pressable>
+            </View>
+          ) : null}
           <View style={styles.writeRow}>
             <Avatar user={me} size={44} />
             <TextInput
@@ -127,6 +182,16 @@ export default function Compose() {
                 </View>
               ))}
             </ScrollView>
+          ) : null}
+
+          {video ? (
+            <View style={styles.videoBox}>
+              <Icon.Video size={22} color={color.amber} />
+              <Text style={[type.small, { flex: 1, color: color.text }]}>Vidéo prête · {Math.round(video.duration)} s</Text>
+              <Pressable onPress={() => setVideo(null)} accessibilityLabel="Retirer la vidéo" style={styles.thumbX}>
+                <Icon.Close size={14} />
+              </Pressable>
+            </View>
           ) : null}
 
           {poll ? (
@@ -155,16 +220,12 @@ export default function Compose() {
           </Glass>
 
           <View style={styles.tools}>
-            <Tool icon="Camera" label="Galerie" onPress={pick} />
+            <Tool icon="Camera" label="Galerie" onPress={() => (video ? toast('Une vidéo ou des photos, pas les deux') : pick())} />
             {Platform.OS !== 'web' ? <Tool icon="Camera" label="Photo" onPress={shoot} /> : null}
             <Tool icon="Poll" label="Sondage" on={!!poll} onPress={() => setPoll((p) => (p ? null : ['', '']))} />
             <Tool icon="Hourglass" label="24 h" on={ephemeral} onPress={() => setEphemeral((e) => !e)} />
             <Tool icon="Rooms" label="Chaîne vocale" on={chain} onPress={() => (voice ? setChain((c) => !c) : toast('Enregistre d’abord ton vocal : les autres ajouteront le leur à la suite'))} />
-            <View style={styles.tool}>
-              <Icon.Video size={20} color={color.textMute} />
-              <Text style={[styles.toolText, { color: color.textMute }]}>Vidéo</Text>
-              <Soon phase={3} />
-            </View>
+            <Tool icon="Video" label="Vidéo" on={!!video} onPress={pickVideo} />
           </View>
 
           <Text style={[type.small, { marginTop: 4 }]}>Publier dans une communauté (facultatif)</Text>
@@ -210,6 +271,8 @@ const styles = StyleSheet.create({
   thumb: { width: 110, height: 140, borderRadius: radius.sm, overflow: 'hidden', backgroundColor: '#140F24' },
   thumbX: { position: 'absolute', top: 6, right: 6, width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(7,8,15,0.7)', alignItems: 'center', justifyContent: 'center' },
   opt: { height: 46, borderRadius: radius.sm, paddingHorizontal: 14, fontFamily: font.body, fontSize: 16, color: color.text, backgroundColor: 'rgba(255,255,255,0.06)' },
+  mirror: { gap: 4, padding: 12, borderRadius: 12, backgroundColor: 'rgba(255,178,63,0.08)', borderLeftWidth: 2, borderLeftColor: color.amber },
+  videoBox: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.06)' },
   studio: { paddingVertical: 18, paddingHorizontal: 14 },
   tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tool: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 42, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },

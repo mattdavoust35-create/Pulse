@@ -36,11 +36,17 @@ export const toUser = (p: Pick<Profile, 'id' | 'name' | 'handle' | 'tint'> & { a
 const voiceOf = (path: string | null, duration: number | null, peaks: number[] | null, transcript?: string | null): Voice | undefined =>
   path ? { src: { uri: mediaUrl(path) }, duration: duration ?? 0, peaks: peaks ?? [], transcript: transcript ?? undefined } : undefined;
 
+export const PAGE = 20;
+const POST_SELECT =
+  '*, author:pulse_profiles!pulse_posts_author_id_fkey(*), flames:pulse_flames(count), comments:pulse_comments(count), mirror:mirror_of(id, text, question, author:pulse_profiles!pulse_posts_author_id_fkey(name))';
+
 type PostRow = {
   id: string; author_id: string; text: string | null; media_paths: string[]; voice_path: string | null; voice_duration: number | null;
   voice_peaks: number[] | null; transcript: string | null; poll: { question: string; options: string[] } | null; question: string | null;
   community: string | null; place: string | null; expires_at: string | null; created_at: string; is_chain: boolean;
   author: Profile; flames: { count: number }[]; comments: { count: number }[];
+  video_path: string | null; video_duration: number | null;
+  mirror: { id: string; text: string | null; question: string | null; author: { name: string } | null } | null;
 };
 
 const toPost = (r: PostRow, feed: FeedKey): Post => ({
@@ -61,10 +67,10 @@ const toPost = (r: PostRow, feed: FeedKey): Post => ({
     authorId: r.author_id,
     createdAt: r.created_at,
     chain: r.is_chain,
+    video: r.video_path ? { url: mediaUrl(r.video_path), duration: r.video_duration ?? 0 } : undefined,
+    mirrorOf: r.mirror ? { id: r.mirror.id, text: r.mirror.text ?? r.mirror.question ?? '', authorName: r.mirror.author?.name ?? '' } : null,
     authorHandle: r.author.handle,
   });
-
-export const PAGE = 20;
 
 /** Fills poll results (vote counts and my vote) for the posts that carry a poll. */
 async function withPolls(posts: Post[], me: string): Promise<Post[]> {
@@ -94,7 +100,7 @@ export async function vote(me: string, postId: string, option: number) {
 export async function fetchFeed(feed: FeedKey, me: string, before?: string): Promise<{ posts: Post[]; lit: Set<string> }> {
   let q = supabase
     .from('pulse_posts')
-    .select('*, author:pulse_profiles!pulse_posts_author_id_fkey(*), flames:pulse_flames(count), comments:pulse_comments(count)')
+    .select(POST_SELECT)
     .order('created_at', { ascending: false })
     .limit(PAGE);
   if (before) q = q.lt('created_at', before);
@@ -110,7 +116,7 @@ export async function fetchFeed(feed: FeedKey, me: string, before?: string): Pro
   const { data, error } = await q;
   if (error) throw error;
   const rows = (data ?? []) as unknown as PostRow[];
-  await signMedia(rows.flatMap((r) => [...r.media_paths, r.voice_path, r.author.avatar_path]));
+  await signMedia(rows.flatMap((r) => [...r.media_paths, r.voice_path, r.video_path, r.author.avatar_path]));
   const ids = rows.map((r) => r.id);
   const lit = new Set<string>();
   if (ids.length) {
@@ -124,13 +130,13 @@ export async function fetchFeed(feed: FeedKey, me: string, before?: string): Pro
 export async function fetchCommunityPosts(communityId: string, me: string): Promise<{ posts: Post[]; lit: Set<string> }> {
   const { data, error } = await supabase
     .from('pulse_posts')
-    .select('*, author:pulse_profiles!pulse_posts_author_id_fkey(*), flames:pulse_flames(count), comments:pulse_comments(count)')
+    .select(POST_SELECT)
     .eq('community_id', communityId)
     .order('created_at', { ascending: false })
     .limit(PAGE);
   if (error) throw error;
   const rows = (data ?? []) as unknown as PostRow[];
-  await signMedia(rows.flatMap((r) => [...r.media_paths, r.voice_path, r.author.avatar_path]));
+  await signMedia(rows.flatMap((r) => [...r.media_paths, r.voice_path, r.video_path, r.author.avatar_path]));
   const lit = new Set<string>();
   if (rows.length) {
     const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).in('post_id', rows.map((r) => r.id));
@@ -142,13 +148,13 @@ export async function fetchCommunityPosts(communityId: string, me: string): Prom
 export async function fetchPost(id: string, me: string): Promise<{ post: Post; lit: boolean } | null> {
   const { data, error } = await supabase
     .from('pulse_posts')
-    .select('*, author:pulse_profiles!pulse_posts_author_id_fkey(*), flames:pulse_flames(count), comments:pulse_comments(count)')
+    .select(POST_SELECT)
     .eq('id', id)
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
   const row = data as unknown as PostRow;
-  await signMedia([...row.media_paths, row.voice_path, row.author.avatar_path]);
+  await signMedia([...row.media_paths, row.voice_path, row.video_path, row.author.avatar_path]);
   const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).eq('post_id', id);
   const [post] = await withPolls([toPost(row, 'foryou')], me);
   return { post, lit: !!mine?.length };
@@ -161,8 +167,8 @@ export async function setFlame(postId: string, me: string, on: boolean) {
 }
 
 /** Upload a local file (file://, blob: or data: URI) into the user's own folder; returns its storage path. */
-export async function uploadMedia(me: string, uri: string, kind: 'image' | 'audio', contentType: string) {
-  const ext = contentType.split('/')[1]?.replace('mpeg', 'mp3').replace('x-m4a', 'm4a').replace('mp4', kind === 'audio' ? 'm4a' : 'mp4') || 'bin';
+export async function uploadMedia(me: string, uri: string, kind: 'image' | 'audio' | 'video', contentType: string) {
+  const ext = contentType.split('/')[1]?.replace('mpeg', 'mp3').replace('x-m4a', 'm4a').replace('quicktime', 'mov').replace('mp4', kind === 'audio' ? 'm4a' : 'mp4') || 'bin';
   const path = `${me}/${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const body = await (await fetch(uri)).arrayBuffer();
   const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, body, { contentType, upsert: false });
@@ -179,13 +185,19 @@ export type NewPost = {
   community?: string;
   communityId?: string;
   chain?: boolean;
+  video?: { uri: string; type: string; duration: number };
+  mirrorOf?: string;
 };
 
 export async function createPost(me: string, p: NewPost) {
   const media_paths: string[] = [];
   for (const img of p.images ?? []) media_paths.push(await uploadMedia(me, img.uri, 'image', img.type));
   const voice_path = p.voice ? await uploadMedia(me, p.voice.uri, 'audio', p.voice.type) : null;
+  const video_path = p.video ? await uploadMedia(me, p.video.uri, 'video', p.video.type) : null;
   const { error } = await supabase.from('pulse_posts').insert({
+    video_path,
+    video_duration: p.video?.duration ?? null,
+    mirror_of: p.mirrorOf ?? null,
     author_id: me,
     text: p.text?.trim() || null,
     media_paths,
@@ -207,7 +219,7 @@ export async function deletePost(id: string) {
   if (error) throw error;
 }
 
-export type Comment = { id: string; parentId: string | null; author: User; authorId: string; text?: string; voice?: Voice; isEcho: boolean; minutesAgo: number };
+export type Comment = { id: string; parentId: string | null; author: User; authorId: string; text?: string; voice?: Voice; image?: string; isEcho: boolean; minutesAgo: number };
 
 export async function fetchComments(postId: string): Promise<Comment[]> {
   const { data, error } = await supabase
@@ -216,9 +228,10 @@ export async function fetchComments(postId: string): Promise<Comment[]> {
     .eq('post_id', postId)
     .order('created_at', { ascending: true });
   if (error) throw error;
-  await signMedia((data ?? []).flatMap((r) => [r.voice_path as string | null, (r.author as Profile).avatar_path]));
+  await signMedia((data ?? []).flatMap((r) => [r.voice_path as string | null, r.media_path as string | null, (r.author as Profile).avatar_path]));
   return (data ?? []).map((r) => ({
     id: r.id as string,
+    image: r.media_path ? mediaUrl(r.media_path as string) : undefined,
     parentId: (r.parent_id as string) ?? null,
     author: toUser(r.author as Profile),
     authorId: r.author_id as string,
@@ -229,23 +242,25 @@ export async function fetchComments(postId: string): Promise<Comment[]> {
   }));
 }
 
-export async function addComment(me: string, postId: string, c: { text?: string; voice?: NewPost['voice']; parentId?: string | null }) {
+export async function addComment(me: string, postId: string, c: { text?: string; voice?: NewPost['voice']; image?: { uri: string; type: string }; parentId?: string | null }) {
   const voice_path = c.voice ? await uploadMedia(me, c.voice.uri, 'audio', c.voice.type) : null;
+  const media_path = c.image ? await uploadMedia(me, c.image.uri, 'image', c.image.type) : null;
   const { error } = await supabase.from('pulse_comments').insert({
     post_id: postId,
     author_id: me,
     parent_id: c.parentId ?? null,
     text: c.text?.trim() || null,
+    media_path,
     voice_path,
     voice_duration: c.voice?.duration ?? null,
     voice_peaks: c.voice?.peaks ?? null,
     transcript: c.voice?.transcript ?? null,
-    is_echo: !!c.voice && !c.text && (c.voice.duration ?? 99) <= 6,
+    is_echo: !!c.voice && !c.text && !c.image && (c.voice.duration ?? 99) <= 6,
   });
   if (error) throw error;
 }
 
-export type ProfilePatch = Partial<Pick<Profile, 'name' | 'bio' | 'mood' | 'tint' | 'passions' | 'avatar_path' | 'voice_bio_path' | 'voice_bio_duration' | 'voice_bio_peaks'>>;
+export type ProfilePatch = Partial<Pick<Profile, 'name' | 'bio' | 'mood' | 'tint' | 'passions' | 'avatar_path' | 'banner_path' | 'theme' | 'voice_bio_path' | 'voice_bio_duration' | 'voice_bio_peaks'>>;
 
 export async function updateProfile(me: string, patch: ProfilePatch) {
   const { error } = await supabase.from('pulse_profiles').update(patch).eq('id', me);
@@ -264,13 +279,13 @@ export async function fetchProfileStats(id: string) {
 export async function fetchUserPosts(id: string, me: string): Promise<{ posts: Post[]; lit: Set<string> }> {
   const { data, error } = await supabase
     .from('pulse_posts')
-    .select('*, author:pulse_profiles!pulse_posts_author_id_fkey(*), flames:pulse_flames(count), comments:pulse_comments(count)')
+    .select(POST_SELECT)
     .eq('author_id', id)
     .order('created_at', { ascending: false })
     .limit(30);
   if (error) throw error;
   const rows = (data ?? []) as unknown as PostRow[];
-  await signMedia(rows.flatMap((r) => [...r.media_paths, r.voice_path, r.author.avatar_path]));
+  await signMedia(rows.flatMap((r) => [...r.media_paths, r.voice_path, r.video_path, r.author.avatar_path]));
   const lit = new Set<string>();
   if (rows.length) {
     const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).in('post_id', rows.map((r) => r.id));
@@ -282,7 +297,7 @@ export async function fetchUserPosts(id: string, me: string): Promise<{ posts: P
 export async function fetchProfileByHandle(handle: string): Promise<Profile | null> {
   const { data } = await supabase.from('pulse_profiles').select('*').eq('handle', handle.toLowerCase()).maybeSingle();
   const p = (data as Profile) ?? null;
-  if (p) await signMedia([p.avatar_path, p.voice_bio_path]);
+  if (p) await signMedia([p.avatar_path, p.voice_bio_path, p.banner_path]);
   return p;
 }
 

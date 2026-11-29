@@ -20,6 +20,7 @@ const WHAT: Record<Notif['kind'], string> = {
   echo: 'a laissé un écho sur ton Pulse',
   follow: 's’est abonné à toi',
   vote: 'a voté à ton sondage',
+  mirror: 'a répondu à ton Pulse par un Miroir',
 };
 
 export default function Notifications() {

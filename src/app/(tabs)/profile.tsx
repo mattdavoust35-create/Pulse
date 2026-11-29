@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PostCard } from '@/components/feed/post-card';
 import { VoicePlayer } from '@/components/feed/voice-player';
+import { ProfileBanner } from '@/components/profile/banner';
 import { Avatar } from '@/components/ui/avatar';
 import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icons';
@@ -37,7 +38,6 @@ export default function Profile() {
 
   if (!profile) return null;
   const user = toUser(profile);
-  const tint = [profile.tint[0] ?? '#FF7A1A', profile.tint[1] ?? '#8B5CF6'] as const;
 
   const invite = async () => {
     const r = await shareInvite(profile.handle, profile.name);
@@ -48,10 +48,7 @@ export default function Profile() {
   return (
     <Backdrop>
       <ScrollView contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + insets.bottom }} showsVerticalScrollIndicator={false}>
-        <View style={[styles.banner, { height: 170 + insets.top }]}>
-          <LinearGradient colors={[tint[0], tint[1], '#FF3D8B']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-          <LinearGradient colors={['rgba(7,8,15,0)', color.bg]} start={{ x: 0.5, y: 0.3 }} end={{ x: 0.5, y: 1 }} style={StyleSheet.absoluteFill} />
-        </View>
+        <ProfileBanner height={190 + insets.top} theme={profile.theme} photo={profile.banner_path ? mediaUrl(profile.banner_path) : undefined} />
         <Column>
           <View style={styles.body}>
             <View style={styles.idRow}>
@@ -159,7 +156,6 @@ function Stat({ n, label }: { n: number; label: string }) {
 }
 
 const styles = StyleSheet.create({
-  banner: { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0.85 },
   body: { paddingHorizontal: 16, paddingTop: 110 },
   idRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   edit: { height: 40, paddingHorizontal: 16, borderRadius: radius.pill, justifyContent: 'center', backgroundColor: 'rgba(7,8,15,0.6)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)', marginBottom: 6 },
