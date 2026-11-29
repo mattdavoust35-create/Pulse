@@ -13,6 +13,7 @@ import { PlayerProvider } from '@/audio/player';
 import { SheetProvider } from '@/components/ui/sheet';
 import { ToastProvider } from '@/components/ui/toast';
 import '@/lib/invite'; // reads ?invite= from the address before the router changes it
+import { NotificationsProvider } from '@/lib/notifications';
 import { SessionProvider, useSession } from '@/lib/session';
 import { color } from '@/theme/tokens';
 
@@ -35,9 +36,11 @@ export default function RootLayout() {
             <ToastProvider>
               <StatusBar style="light" />
               <SessionProvider>
-                <SheetProvider>
-                  <AppStack />
-                </SheetProvider>
+                <NotificationsProvider>
+                  <SheetProvider>
+                    <AppStack />
+                  </SheetProvider>
+                </NotificationsProvider>
               </SessionProvider>
             </ToastProvider>
           </PlayerProvider>

@@ -17,6 +17,7 @@ import { useToast } from '@/components/ui/toast';
 import { posts as samples, stories } from '@/data/mock';
 import type { FeedKey, Post } from '@/data/types';
 import { deletePost, fetchFeed, PAGE, setFlame, vote } from '@/lib/api';
+import { useNotifications } from '@/lib/notifications';
 import { openSafetySheet } from '@/lib/safety';
 import { useSession } from '@/lib/session';
 import { color, font, TAB_BAR_SPACE, type } from '@/theme/tokens';
@@ -34,6 +35,7 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const sheet = useSheet();
+  const { unread } = useNotifications();
   const { session } = useSession();
   const me = session?.user.id ?? '';
   const [feed, setFeed] = useState<FeedKey>('foryou');
@@ -151,10 +153,10 @@ export default function Home() {
       <View style={[styles.top, { paddingTop: insets.top + 8 }]}>
         <Wordmark />
         <View style={styles.topBtns}>
-          <IconBtn label="Notifications" dot onPress={() => router.push('/notifications')}>
+          <IconBtn label={unread ? `Notifications, ${unread} nouvelles` : 'Notifications'} dot={unread > 0} count={unread} onPress={() => router.push('/notifications')}>
             <Icon.Bell size={22} />
           </IconBtn>
-          <IconBtn label="Messages" dot onPress={() => router.push('/messages')}>
+          <IconBtn label="Messages" onPress={() => router.push('/messages')}>
             <Icon.Message size={22} />
           </IconBtn>
         </View>
@@ -230,11 +232,15 @@ export default function Home() {
   );
 }
 
-function IconBtn({ children, label, onPress, dot }: { children: React.ReactNode; label: string; onPress: () => void; dot?: boolean }) {
+function IconBtn({ children, label, onPress, dot, count }: { children: React.ReactNode; label: string; onPress: () => void; dot?: boolean; count?: number }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.7 }]}>
       {children}
-      {dot ? <View style={styles.badgeDot} /> : null}
+      {dot ? (
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>{count && count > 9 ? '9+' : count}</Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -243,6 +249,8 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 14 },
   topBtns: { flexDirection: 'row', gap: 8 },
   iconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  badge: { position: 'absolute', top: 4, right: 3, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: color.pink, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: color.bg },
+  badgeText: { fontFamily: font.bodySemi, fontSize: 10, color: '#fff' },
   badgeDot: { position: 'absolute', top: 10, right: 11, width: 8, height: 8, borderRadius: 4, backgroundColor: color.pink, borderWidth: 1.5, borderColor: color.bg },
   pad: { paddingHorizontal: 16 },
   note: { color: color.textMute, fontFamily: font.body, fontSize: 12, paddingHorizontal: 20, marginBottom: 12 },
