@@ -28,6 +28,12 @@ export default function Auth() {
       if (mode === 'signup') {
         const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
         if (error) throw error;
+        // Supabase answers "ok" without sending anything when the e-mail already has an account
+        if (data.user && (data.user.identities ?? []).length === 0) {
+          setMode('signin');
+          setMsg({ text: 'Tu as déjà un compte avec cet e-mail (le même que pour tes autres apps) : connecte-toi avec ton mot de passe habituel.' });
+          return;
+        }
         if (!data.session) {
           setMode('verify');
           setMsg({ text: 'On t’a envoyé un e-mail. Entre le code reçu, ou clique sur le lien puis reviens te connecter.' });
