@@ -82,6 +82,7 @@ export default function Auth() {
     }
   };
 
+  const emailOk = /.+@.+\..+/.test(email.trim());
   const valid = mode === 'verify' || mode === 'code' ? code.trim().length >= 6 : /.+@.+\..+/.test(email.trim()) && password.length >= 8;
 
   return (
@@ -108,16 +109,24 @@ export default function Auth() {
               {mode !== 'verify' && mode !== 'code' ? (
                 <>
                   <Field label="E-mail" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="toi@exemple.fr" />
-                  <Field label="Mot de passe (8 caractères minimum)" value={password} onChangeText={setPassword} secureTextEntry autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} placeholder="••••••••" />
+                  <Field label="Mot de passe (facultatif)" value={password} onChangeText={setPassword} secureTextEntry autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} placeholder="••••••••" />
                 </>
               ) : (
                 <Field label="Code reçu par e-mail" value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" placeholder="123456" maxLength={10} />
               )}
               {msg ? <Text style={[styles.msg, msg.bad && { color: '#FF8A7A' }]}>{msg.text}</Text> : null}
-              <PrimaryButton label={mode === 'signup' ? 'Créer mon compte' : mode === 'signin' ? 'Me connecter' : 'Valider le code'} onPress={go} busy={busy} disabled={!valid} />
-              {mode === 'signin' || mode === 'signup' ? (
-                <Pressable onPress={sendCode} disabled={!/.+@.+\..+/.test(email.trim()) || busy} style={styles.switch}>
-                  <Text style={[styles.switchText, { color: color.textSoft }]}>Sans mot de passe : recevoir un code par e-mail</Text>
+              {(mode === 'signin' || mode === 'signup') && password.length === 0 ? (
+                // no password typed: the main button sends a one-time code instead
+                <PrimaryButton label="Recevoir un code par e-mail" onPress={sendCode} busy={busy} disabled={!emailOk} />
+              ) : (
+                <PrimaryButton label={mode === 'signup' ? 'Créer mon compte' : mode === 'signin' ? 'Me connecter' : 'Valider le code'} onPress={go} busy={busy} disabled={!valid} />
+              )}
+              {(mode === 'signin' || mode === 'signup') && password.length === 0 ? (
+                <Text style={styles.hint}>Pas de mot de passe (compte Apple) ? Laisse le champ vide : on t’envoie un code.</Text>
+              ) : null}
+              {mode === 'code' || mode === 'verify' ? (
+                <Pressable onPress={() => { setMode('signin'); setCode(''); setMsg(null); }} style={styles.switch}>
+                  <Text style={[styles.switchText, { color: color.textSoft }]}>Changer d’e-mail</Text>
                 </Pressable>
               ) : null}
               <Pressable onPress={() => { setMode(mode === 'signup' ? 'signin' : 'signup'); setMsg(null); }} style={styles.switch}>
@@ -166,5 +175,6 @@ const styles = StyleSheet.create({
   or: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   line: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.12)' },
   orText: { fontFamily: font.bodyMedium, fontSize: 12, color: color.textMute },
+  hint: { fontFamily: font.body, fontSize: 13, color: color.textMute, textAlign: 'center' },
   legal: { fontFamily: font.body, fontSize: 12, color: color.textMute, textAlign: 'center' },
 });
