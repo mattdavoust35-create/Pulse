@@ -59,20 +59,25 @@ export default function PostScreen() {
     load();
   }, [load]);
 
+  // Conversation tree: each reply can open its own branch. Depth-first order, indentation capped
+  // at 4 levels so it stays readable on a phone; branches can be folded.
+  const [folded, setFolded] = useState<Set<string>>(new Set());
   const tree = useMemo(() => {
     const all = comments ?? [];
+    const kids = new Map<string | null, Comment[]>();
+    all.forEach((c) => kids.set(c.parentId, [...(kids.get(c.parentId) ?? []), c]));
     const keep = (c: Comment) => filter === 'all' || (filter === 'voice' ? !!c.voice : !c.voice);
-    const roots = all.filter((c) => !c.parentId);
-    const out: { c: Comment; depth: number }[] = [];
-    for (const r of roots) {
-      const kids = all.filter((c) => c.parentId === r.id);
-      if (keep(r) || kids.some(keep)) {
-        if (keep(r)) out.push({ c: r, depth: 0 });
-        kids.filter(keep).forEach((k) => out.push({ c: k, depth: 1 }));
+    const count = (c: Comment): number => (kids.get(c.id) ?? []).reduce((n, k) => n + 1 + count(k), 0);
+    const out: { c: Comment; depth: number; replies: number }[] = [];
+    const walk = (parent: string | null, depth: number) => {
+      for (const c of kids.get(parent) ?? []) {
+        if (filter === 'all' || keep(c)) out.push({ c, depth, replies: count(c) });
+        if (!folded.has(c.id)) walk(c.id, filter === 'all' ? depth + 1 : depth);
       }
-    }
+    };
+    walk(null, 0);
     return out;
-  }, [comments, filter]);
+  }, [comments, filter, folded]);
 
   const voices = (comments ?? []).filter((c) => c.voice);
 
@@ -80,7 +85,7 @@ export default function PostScreen() {
     if (!text.trim() && !voice) return;
     setSending(true);
     try {
-      await addComment(meId, id, { text, voice: voice ?? undefined, parentId: replyTo ? (replyTo.parentId ?? replyTo.id) : null });
+      await addComment(meId, id, { text, voice: voice ?? undefined, parentId: replyTo ? replyTo.id : null });
       setText('');
       setVoice(null);
       setReplyTo(null);
@@ -139,8 +144,8 @@ export default function PostScreen() {
             </View>
           }
           ListEmptyComponent={comments ? <Text style={styles.empty}>Pas encore de commentaire. Lance la discussion, à l’écrit ou en vocal.</Text> : undefined}
-          renderItem={({ item: { c, depth } }) => (
-            <View style={[styles.row, depth ? styles.reply : null]}>
+          renderItem={({ item: { c, depth, replies } }) => (
+            <View style={[styles.row, { marginLeft: Math.min(depth, 4) * 22 }, depth ? styles.branch : null]}>
               <Avatar user={c.author} size={depth ? 32 : 40} />
               <View style={{ flex: 1, gap: 6 }}>
                 <View style={styles.nameRow}>
@@ -158,6 +163,15 @@ export default function PostScreen() {
                   <Pressable onPress={() => setReplyTo(c)} hitSlop={6}>
                     <Text style={styles.replyBtn}>Répondre</Text>
                   </Pressable>
+                  {replies ? (
+                    <Pressable
+                      hitSlop={6}
+                      onPress={() => setFolded((f) => { const n = new Set(f); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })}>
+                      <Text style={[styles.replyBtn, { color: color.amber }]}>
+                        {folded.has(c.id) ? `Ouvrir la branche (${replies})` : `Replier (${replies})`}
+                      </Text>
+                    </Pressable>
+                  ) : null}
                   {c.authorId !== meId ? (
                     <Pressable
                       hitSlop={6}
@@ -206,7 +220,7 @@ const styles = StyleSheet.create({
   listenText: { fontFamily: font.bodySemi, fontSize: 14, color: color.text },
   empty: { fontFamily: font.body, fontSize: 14, color: color.textMute, textAlign: 'center', marginTop: 20 },
   row: { flexDirection: 'row', gap: 12 },
-  reply: { marginLeft: 44 },
+  branch: { borderLeftWidth: 2, borderLeftColor: 'rgba(255,140,90,0.35)', paddingLeft: 10 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   echo: { fontFamily: font.bodySemi, fontSize: 11, color: color.amber, backgroundColor: 'rgba(255,178,63,0.12)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden' },
   bubble: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },

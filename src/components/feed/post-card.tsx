@@ -2,10 +2,15 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from 'react-native-reanimated';
 
+import { usePlayer } from '@/audio/player';
+import type { Recording } from '@/audio/recorder';
 import { Avatar } from '@/components/ui/avatar';
+import { VoiceCapture } from '@/components/ui/voice-capture';
+import { addComment, fetchComments, toUser } from '@/lib/api';
+import { useSession } from '@/lib/session';
 import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icons';
 import { tap } from '@/components/ui/pills';
@@ -74,6 +79,7 @@ export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, o
         </View>
       ) : null}
       {post.poll ? <Poll poll={post.poll} onVote={onVote} /> : null}
+      {post.chain && track ? <ChainBar post={post} /> : null}
 
       <Actions post={post} lit={lit} onFlame={onFlame} />
     </Glass>
@@ -245,6 +251,86 @@ function Poll({ poll, onVote }: { poll: NonNullable<Post['poll']>; onVote?: (i: 
   );
 }
 
+function ChainBar({ post }: { post: Post }) {
+  const { playQueue } = usePlayer();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const listen = async () => {
+    setBusy(true);
+    try {
+      const cs = (await fetchComments(post.id)).filter((c) => c.voice && !c.parentId && !c.isEcho);
+      const first = { id: post.id, voice: post.voice!, author: post.author, title: post.text || 'Chaîne vocale' };
+      playQueue([first, ...cs.map((c) => ({ id: 'c-' + c.id, voice: c.voice!, author: c.author, title: post.text || 'Chaîne vocale' }))], `Chaîne · ${cs.length + 1} voix`);
+    } catch {
+      toast('Lecture impossible');
+    }
+    setBusy(false);
+  };
+  return (
+    <View style={styles.chain}>
+      <View style={styles.chainTag}>
+        <Icon.Rooms size={14} color={color.amber} />
+        <Text style={styles.chainTagText}>Chaîne vocale · {post.stats.comments + 1} voix</Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Pressable onPress={listen} style={styles.chainBtn} accessibilityRole="button">
+          {busy ? <ActivityIndicator color="#fff" size="small" /> : <Icon.Headphones size={16} />}
+          <Text style={styles.chainBtnText}>Écouter la chaîne</Text>
+        </Pressable>
+        <Pressable onPress={() => router.push({ pathname: '/post/[id]', params: { id: post.id } })} style={[styles.chainBtn, styles.chainGhost]} accessibilityRole="button">
+          <Icon.Mic size={16} />
+          <Text style={styles.chainBtnText}>Ajouter ma voix</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** Echo: a voice reaction of a few seconds, more human than a like. */
+function EchoButton({ post }: { post: Post }) {
+  const toast = useToast();
+  const { session, profile } = useSession();
+  const [open, setOpen] = useState(false);
+  const [rec, setRec] = useState<Recording | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!session || !profile) return null;
+  const send = async () => {
+    if (!rec) return;
+    setBusy(true);
+    try {
+      await addComment(session.user.id, post.id, { voice: rec });
+      setOpen(false);
+      setRec(null);
+      toast('Écho envoyé');
+    } catch (e) {
+      toast('Envoi impossible : ' + ((e as { message?: string }).message ?? ''));
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel="Laisser un écho vocal" onPress={() => setOpen(true)} style={styles.act}>
+        <Icon.Mic size={20} color={color.textSoft} />
+        <Text style={styles.actText}>Écho</Text>
+      </Pressable>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <Pressable style={styles.modalBack} onPress={() => setOpen(false)} />
+        <View style={styles.modalWrap} pointerEvents="box-none">
+          <Glass strong style={styles.modal}>
+            <Text style={type.h2}>Un écho pour {post.author.name}</Text>
+            <Text style={[type.small, { marginTop: 4, marginBottom: 14 }]}>Une réaction vocale de 6 secondes max : un rire, un « nan ?! », un bravo.</Text>
+            <VoiceCapture me={toUser(profile)} value={rec} onChange={setRec} maxSeconds={6} />
+            <Pressable onPress={send} disabled={!rec || busy} style={[styles.join, { marginTop: 16 }, (!rec || busy) && { opacity: 0.4 }]}>
+              <LinearGradient colors={gradient.warm} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
+              {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.joinText}>Envoyer l’écho</Text>}
+            </Pressable>
+          </Glass>
+        </View>
+      </Modal>
+    </>
+  );
+}
+
 function Actions({ post, lit: litProp, onFlame }: { post: Post; lit?: boolean; onFlame?: (on: boolean) => void }) {
   const toast = useToast();
   const [localLit, setLocalLit] = useState(false);
@@ -273,6 +359,7 @@ function Actions({ post, lit: litProp, onFlame }: { post: Post; lit?: boolean; o
         <Icon.Comment size={21} color={color.textSoft} />
         <Text style={styles.actText}>{k(post.stats.comments)}</Text>
       </Pressable>
+      {post.real ? <EchoButton post={post} /> : null}
       {post.stats.listens ? (
         <View style={styles.act} accessibilityLabel={`${post.stats.listens} écoutes`}>
           <Icon.Headphones size={20} color={color.textSoft} />
@@ -321,6 +408,15 @@ const styles = StyleSheet.create({
   optOn: { borderColor: 'rgba(255,122,26,0.6)' },
   optText: { fontFamily: font.bodySemi, fontSize: 14, color: color.text },
   optPct: { fontFamily: font.bodySemi, fontSize: 14, color: color.text, fontVariant: ['tabular-nums'] },
+  chain: { marginTop: space.md, gap: 10, padding: 12, borderRadius: radius.md, backgroundColor: 'rgba(255,178,63,0.08)', borderWidth: 1, borderColor: 'rgba(255,178,63,0.25)' },
+  chainTag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  chainTagText: { fontFamily: font.bodySemi, fontSize: 13, color: color.amber },
+  chainBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, borderRadius: radius.pill, backgroundColor: 'rgba(255,122,26,0.85)' },
+  chainGhost: { backgroundColor: 'rgba(255,255,255,0.08)' },
+  chainBtnText: { fontFamily: font.bodySemi, fontSize: 13, color: '#fff' },
+  modalBack: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)' },
+  modalWrap: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 16 },
+  modal: { width: '100%', maxWidth: 440, padding: 20 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: space.lg },
   act: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 },
   actText: { fontFamily: font.bodySemi, fontSize: 14, color: color.textSoft, fontVariant: ['tabular-nums'] },

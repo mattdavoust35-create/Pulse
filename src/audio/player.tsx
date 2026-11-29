@@ -14,8 +14,12 @@ type Ctx = {
   seek: (fraction: number) => void;
   stop: () => void;
   /** Play several clips one after another (e.g. every voice comment of a post). */
-  playQueue: (tracks: Track[]) => void;
+  playQueue: (tracks: Track[], label?: string) => void;
   queueLeft: number;
+  queueLabel: string | null;
+  next: () => void;
+  rate: number;
+  cycleRate: () => void;
 };
 
 const PlayerCtx = createContext<Ctx | null>(null);
@@ -30,6 +34,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [track, setTrack] = useState<Track | null>(null);
   const trackRef = useRef<Track | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
+  const [queueLabel, setQueueLabel] = useState<string | null>(null);
+  const [rate, setRate] = useState(1);
+  const rateRef = useRef(1);
 
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' }).catch(() => {});
@@ -40,6 +47,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       trackRef.current = t;
       setTrack(t);
       player.replace(t.voice.src);
+      applyRate(player, rateRef.current);
       player.play();
     },
     [player],
@@ -63,20 +71,36 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       setQueue([]);
+      setQueueLabel(null);
       load(t);
     },
     [player, load],
   );
 
   const playQueue = useCallback(
-    (tracks: Track[]) => {
+    (tracks: Track[], label?: string) => {
       if (!tracks.length) return;
       const [first, ...rest] = tracks;
       setQueue(rest);
+      setQueueLabel(label ?? null);
       load(first);
     },
     [load],
   );
+
+  const next = useCallback(() => {
+    if (!queue.length) return;
+    const [nextTrack, ...rest] = queue;
+    setQueue(rest);
+    load(nextTrack);
+  }, [queue, load]);
+
+  const cycleRate = useCallback(() => {
+    const r = rateRef.current === 1 ? 1.5 : rateRef.current === 1.5 ? 2 : 1;
+    rateRef.current = r;
+    setRate(r);
+    applyRate(player, r);
+  }, [player]);
 
   const seek = useCallback(
     (f: number) => {
@@ -90,6 +114,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     player.pause();
     trackRef.current = null;
     setQueue([]);
+    setQueueLabel(null);
     setTrack(null);
   }, [player]);
 
@@ -104,11 +129,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       stop,
       playQueue,
       queueLeft: queue.length,
+      queueLabel,
+      next,
+      rate,
+      cycleRate,
     }),
-    [track, status.playing, status.currentTime, status.duration, toggle, seek, stop, playQueue, queue.length],
+    [track, status.playing, status.currentTime, status.duration, toggle, seek, stop, playQueue, queue.length, queueLabel, next, rate, cycleRate],
   );
 
   return <PlayerCtx.Provider value={value}>{children}</PlayerCtx.Provider>;
+}
+
+function applyRate(player: { playbackRate: number; shouldCorrectPitch: boolean }, r: number) {
+  try {
+    player.shouldCorrectPitch = true;
+    player.playbackRate = r;
+  } catch {}
 }
 
 export function usePlayer() {

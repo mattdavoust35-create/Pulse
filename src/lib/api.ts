@@ -39,7 +39,7 @@ const voiceOf = (path: string | null, duration: number | null, peaks: number[] |
 type PostRow = {
   id: string; author_id: string; text: string | null; media_paths: string[]; voice_path: string | null; voice_duration: number | null;
   voice_peaks: number[] | null; transcript: string | null; poll: { question: string; options: string[] } | null; question: string | null;
-  community: string | null; place: string | null; expires_at: string | null; created_at: string;
+  community: string | null; place: string | null; expires_at: string | null; created_at: string; is_chain: boolean;
   author: Profile; flames: { count: number }[]; comments: { count: number }[];
 };
 
@@ -60,6 +60,7 @@ const toPost = (r: PostRow, feed: FeedKey): Post => ({
     real: true,
     authorId: r.author_id,
     createdAt: r.created_at,
+    chain: r.is_chain,
     authorHandle: r.author.handle,
   });
 
@@ -154,6 +155,7 @@ export type NewPost = {
   poll?: { question: string; options: string[] };
   ephemeral?: boolean;
   community?: string;
+  chain?: boolean;
 };
 
 export async function createPost(me: string, p: NewPost) {
@@ -170,6 +172,7 @@ export async function createPost(me: string, p: NewPost) {
     poll: p.poll ?? null,
     community: p.community ?? null,
     expires_at: p.ephemeral ? new Date(Date.now() + 24 * 3600 * 1000).toISOString() : null,
+    is_chain: !!p.chain && !!voice_path,
   });
   if (error) throw error;
 }
@@ -266,6 +269,50 @@ export async function setFollow(me: string, other: string, on: boolean) {
   const t = supabase.from('pulse_follows');
   const { error } = on ? await t.insert({ follower_id: me, followee_id: other }) : await t.delete().eq('follower_id', me).eq('followee_id', other);
   if (error && error.code !== '23505') throw error;
+}
+
+export type Answer = { id: string; author: User; authorId: string; authorHandle: string; text?: string; voice?: Voice; mine: boolean };
+export type DailyQuestion = { day: string; prompt: string; count: number; answered: boolean };
+
+export async function fetchQuestion(): Promise<DailyQuestion | null> {
+  const [{ data: q }, { data: count }] = await Promise.all([supabase.rpc('pulse_question_of_day'), supabase.rpc('pulse_answers_count')]);
+  const row = (q as { day: string; prompt: string }[] | null)?.[0];
+  if (!row) return null;
+  const { data: answered } = await supabase.rpc('pulse_answered', { d: row.day });
+  return { day: row.day, prompt: row.prompt, count: (count as number) ?? 0, answered: !!answered };
+}
+
+/** Answers of the day (the database only returns them once you have answered). */
+export async function fetchAnswers(day: string, me: string): Promise<Answer[]> {
+  const { data, error } = await supabase
+    .from('pulse_answers')
+    .select('*, author:pulse_profiles!pulse_answers_author_id_fkey(*)')
+    .eq('day', day)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw error;
+  await signMedia((data ?? []).flatMap((r) => [r.voice_path as string | null, (r.author as Profile).avatar_path]));
+  return (data ?? []).map((r) => ({
+    id: r.id as string,
+    author: toUser(r.author as Profile),
+    authorId: r.author_id as string,
+    authorHandle: (r.author as Profile).handle,
+    text: (r.text as string) ?? undefined,
+    voice: voiceOf(r.voice_path as string | null, r.voice_duration as number | null, r.voice_peaks as number[] | null),
+    mine: r.author_id === me,
+  }));
+}
+
+export async function answerQuestion(me: string, a: { text?: string; voice?: NewPost['voice'] }) {
+  const voice_path = a.voice ? await uploadMedia(me, a.voice.uri, 'audio', a.voice.type) : null;
+  const { error } = await supabase.from('pulse_answers').insert({
+    author_id: me,
+    text: a.text?.trim() || null,
+    voice_path,
+    voice_duration: a.voice?.duration ?? null,
+    voice_peaks: a.voice?.peaks ?? null,
+  });
+  if (error) throw error;
 }
 
 export async function createProfile(me: string, name: string, handle: string, tint: string[], birthDate: string) {

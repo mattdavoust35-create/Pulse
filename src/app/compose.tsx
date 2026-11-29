@@ -30,6 +30,7 @@ export default function Compose() {
   const [voice, setVoice] = useState<Recording | null>(null);
   const [poll, setPoll] = useState<string[] | null>(null);
   const [ephemeral, setEphemeral] = useState(false);
+  const [chain, setChain] = useState(false);
   const [community, setCommunity] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!session || !profile) return null;
@@ -63,9 +64,11 @@ export default function Compose() {
         poll: poll ? { question: text.trim(), options: poll.map((o) => o.trim()).filter(Boolean) } : undefined,
         ephemeral,
         community: community ?? undefined,
+        chain,
       });
       toast('Ton Pulse est en ligne');
-      router.back();
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
     } catch (e) {
       toast('Publication impossible : ' + ((e as { message?: string }).message ?? 'erreur'));
     } finally {
@@ -146,6 +149,7 @@ export default function Compose() {
             {Platform.OS !== 'web' ? <Tool icon="Camera" label="Photo" onPress={shoot} /> : null}
             <Tool icon="Poll" label="Sondage" on={!!poll} onPress={() => setPoll((p) => (p ? null : ['', '']))} />
             <Tool icon="Hourglass" label="24 h" on={ephemeral} onPress={() => setEphemeral((e) => !e)} />
+            <Tool icon="Rooms" label="Chaîne vocale" on={chain} onPress={() => (voice ? setChain((c) => !c) : toast('Enregistre d’abord ton vocal : les autres ajouteront le leur à la suite'))} />
             <View style={styles.tool}>
               <Icon.Video size={20} color={color.textMute} />
               <Text style={[styles.toolText, { color: color.textMute }]}>Vidéo</Text>

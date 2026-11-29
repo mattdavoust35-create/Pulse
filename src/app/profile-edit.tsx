@@ -62,7 +62,8 @@ export default function ProfileEdit() {
       await updateProfile(me, patch);
       await refreshProfile();
       toast('Profil enregistré');
-      router.back();
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
     } catch (e) {
       toast('Enregistrement impossible : ' + ((e as { message?: string }).message ?? ''));
     } finally {

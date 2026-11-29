@@ -5,6 +5,8 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PostCard } from '@/components/feed/post-card';
+import { QuestionCard } from '@/components/feed/question-card';
+import { usePlayer } from '@/audio/player';
 import { Stories } from '@/components/feed/stories';
 import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icons';
@@ -20,7 +22,7 @@ import { deletePost, fetchFeed, PAGE, setFlame, vote } from '@/lib/api';
 import { useNotifications } from '@/lib/notifications';
 import { openSafetySheet } from '@/lib/safety';
 import { useSession } from '@/lib/session';
-import { color, font, TAB_BAR_SPACE, type } from '@/theme/tokens';
+import { color, font, radius, TAB_BAR_SPACE, type } from '@/theme/tokens';
 
 const FEEDS: { key: FeedKey; label: string }[] = [
   { key: 'foryou', label: 'Pour toi' },
@@ -36,6 +38,7 @@ export default function Home() {
   const toast = useToast();
   const sheet = useSheet();
   const { unread } = useNotifications();
+  const { playQueue } = usePlayer();
   const { session } = useSession();
   const me = session?.user.id ?? '';
   const [feed, setFeed] = useState<FeedKey>('foryou');
@@ -143,7 +146,7 @@ export default function Home() {
     if (real.length === 0) out.push({ kind: 'empty' });
     if (real.length < 3) {
       out.push({ kind: 'samples' });
-      samples.filter((p) => p.feeds.includes(feed)).forEach((p) => out.push({ kind: 'post', post: p }));
+      samples.filter((p) => p.feeds.includes(feed) && !p.question).forEach((p) => out.push({ kind: 'post', post: p }));
     }
     return out;
   }, [real, feed]);
@@ -164,7 +167,25 @@ export default function Home() {
       <Pills items={FEEDS} value={feed} onChange={changeFeed} />
       <View style={{ height: 16 }} />
       <Stories people={stories} />
-      <View style={{ height: 18 }} />
+      <View style={{ height: 14 }} />
+      <View style={styles.pad}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            const tracks = (real ?? []).filter((p) => p.voice).map((p) => ({ id: p.id, voice: p.voice!, author: p.author, title: p.text || 'Vocal' }));
+            if (tracks.length) playQueue(tracks, 'Radio Pulse');
+            else toast('Pas encore de vocal dans ce fil');
+          }}
+          style={styles.radio}>
+          <Icon.Radio size={20} color={color.amber} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.radioTitle}>Mode radio</Text>
+            <Text style={type.tiny}>Écoute tous les vocaux de ce fil à la suite, sans regarder l’écran</Text>
+          </View>
+          <Icon.Play size={18} color={color.text} />
+        </Pressable>
+        {feed === 'foryou' ? <QuestionCard /> : null}
+      </View>
       {feed === 'nearby' ? <Text style={styles.note}>« À proximité » arrive avec la carte (phase 5) : on affiche tout le monde pour l’instant.</Text> : null}
       {error ? <Text style={[styles.note, { color: '#FF8A7A' }]}>Connexion impossible au serveur : {error}</Text> : null}
     </Column>
@@ -253,6 +274,8 @@ const styles = StyleSheet.create({
   badgeText: { fontFamily: font.bodySemi, fontSize: 10, color: '#fff' },
   badgeDot: { position: 'absolute', top: 10, right: 11, width: 8, height: 8, borderRadius: 4, backgroundColor: color.pink, borderWidth: 1.5, borderColor: color.bg },
   pad: { paddingHorizontal: 16 },
+  radio: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, marginBottom: 14, borderRadius: radius.md, backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,178,63,0.3)' },
+  radioTitle: { fontFamily: font.bodySemi, fontSize: 15, color: color.text },
   note: { color: color.textMute, fontFamily: font.body, fontSize: 12, paddingHorizontal: 20, marginBottom: 12 },
   samples: { color: color.textMute, fontFamily: font.bodySemi, fontSize: 12, textAlign: 'center', paddingHorizontal: 24, marginTop: 6, marginBottom: 14 },
   empty: { padding: 20, marginBottom: 16 },

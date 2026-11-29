@@ -32,6 +32,7 @@ export type Post = {
   real?: boolean; // comes from the database (not sample data)
   authorId?: string;
   createdAt?: string;
+  chain?: boolean; // voice chain: others add their voice, listened in a row
   authorHandle?: string;
   voice?: Voice;
   poll?: { question: string; options: { label: string; votes: number }[]; myVote?: number | null };
