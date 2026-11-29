@@ -59,15 +59,44 @@ const toPost = (r: PostRow, feed: FeedKey): Post => ({
     feeds: [feed],
     real: true,
     authorId: r.author_id,
+    createdAt: r.created_at,
+    authorHandle: r.author.handle,
   });
 
+export const PAGE = 20;
+
+/** Fills poll results (vote counts and my vote) for the posts that carry a poll. */
+async function withPolls(posts: Post[], me: string): Promise<Post[]> {
+  const ids = posts.filter((p) => p.poll).map((p) => p.id);
+  if (!ids.length) return posts;
+  const { data } = await supabase.from('pulse_poll_votes').select('post_id, user_id, option_index').in('post_id', ids);
+  return posts.map((p) => {
+    if (!p.poll) return p;
+    const votes = (data ?? []).filter((v) => v.post_id === p.id);
+    return {
+      ...p,
+      poll: {
+        ...p.poll,
+        options: p.poll.options.map((o, i) => ({ ...o, votes: votes.filter((v) => v.option_index === i).length })),
+        myVote: votes.find((v) => v.user_id === me)?.option_index ?? null,
+      },
+    };
+  });
+}
+
+export async function vote(me: string, postId: string, option: number) {
+  const { error } = await supabase.from('pulse_poll_votes').insert({ post_id: postId, user_id: me, option_index: option });
+  if (error && error.code !== '23505') throw error;
+}
+
 /** Feed from the database, newest first. "following" keeps people you follow plus yourself. */
-export async function fetchFeed(feed: FeedKey, me: string): Promise<{ posts: Post[]; lit: Set<string> }> {
+export async function fetchFeed(feed: FeedKey, me: string, before?: string): Promise<{ posts: Post[]; lit: Set<string> }> {
   let q = supabase
     .from('pulse_posts')
     .select('*, author:pulse_profiles!pulse_posts_author_id_fkey(*), flames:pulse_flames(count), comments:pulse_comments(count)')
     .order('created_at', { ascending: false })
-    .limit(50);
+    .limit(PAGE);
+  if (before) q = q.lt('created_at', before);
   if (feed === 'following') {
     const { data: f } = await supabase.from('pulse_follows').select('followee_id').eq('follower_id', me);
     q = q.in('author_id', [me, ...(f ?? []).map((r) => r.followee_id as string)]);
@@ -83,7 +112,7 @@ export async function fetchFeed(feed: FeedKey, me: string): Promise<{ posts: Pos
     const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).in('post_id', ids);
     (mine ?? []).forEach((r) => lit.add(r.post_id as string));
   }
-  const posts = rows.map((r) => toPost(r, feed));
+  const posts = await withPolls(rows.map((r) => toPost(r, feed)), me);
   return { posts, lit };
 }
 
@@ -98,7 +127,8 @@ export async function fetchPost(id: string, me: string): Promise<{ post: Post; l
   const row = data as unknown as PostRow;
   await signMedia([...row.media_paths, row.voice_path, row.author.avatar_path]);
   const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).eq('post_id', id);
-  return { post: toPost(data as unknown as PostRow, 'foryou'), lit: !!mine?.length };
+  const [post] = await withPolls([toPost(row, 'foryou')], me);
+  return { post, lit: !!mine?.length };
 }
 
 export async function setFlame(postId: string, me: string, on: boolean) {
@@ -217,7 +247,25 @@ export async function fetchUserPosts(id: string, me: string): Promise<{ posts: P
     const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).in('post_id', rows.map((r) => r.id));
     (mine ?? []).forEach((r) => lit.add(r.post_id as string));
   }
-  return { posts: rows.map((r) => toPost(r, 'foryou')), lit };
+  return { posts: await withPolls(rows.map((r) => toPost(r, 'foryou')), me), lit };
+}
+
+export async function fetchProfileByHandle(handle: string): Promise<Profile | null> {
+  const { data } = await supabase.from('pulse_profiles').select('*').eq('handle', handle.toLowerCase()).maybeSingle();
+  const p = (data as Profile) ?? null;
+  if (p) await signMedia([p.avatar_path, p.voice_bio_path]);
+  return p;
+}
+
+export async function isFollowing(me: string, other: string) {
+  const { count } = await supabase.from('pulse_follows').select('follower_id', { count: 'exact', head: true }).eq('follower_id', me).eq('followee_id', other);
+  return (count ?? 0) > 0;
+}
+
+export async function setFollow(me: string, other: string, on: boolean) {
+  const t = supabase.from('pulse_follows');
+  const { error } = on ? await t.insert({ follower_id: me, followee_id: other }) : await t.delete().eq('follower_id', me).eq('followee_id', other);
+  if (error && error.code !== '23505') throw error;
 }
 
 export async function createProfile(me: string, name: string, handle: string, tint: string[], birthDate: string) {

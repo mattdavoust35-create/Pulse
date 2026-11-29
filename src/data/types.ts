@@ -31,8 +31,10 @@ export type Post = {
   images?: string[]; // real photo URLs
   real?: boolean; // comes from the database (not sample data)
   authorId?: string;
+  createdAt?: string;
+  authorHandle?: string;
   voice?: Voice;
-  poll?: { question: string; options: { label: string; votes: number }[] };
+  poll?: { question: string; options: { label: string; votes: number }[]; myVote?: number | null };
   question?: { prompt: string; answers: number; voices: number };
   live?: { title: string; listeners: number; speakers: User[] };
   ephemeralHoursLeft?: number;

@@ -18,9 +18,9 @@ import { VoicePlayer } from './voice-player';
 const ago = (m: number) => (m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`);
 const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1).replace('.0', '')} k` : String(n));
 
-type CardProps = { post: Post; lit?: boolean; onFlame?: (on: boolean) => void; onDelete?: () => void; onMore?: () => void; mine?: boolean };
+type CardProps = { post: Post; lit?: boolean; onFlame?: (on: boolean) => void; onDelete?: () => void; onMore?: () => void; onVote?: (i: number) => void; mine?: boolean };
 
-export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, onMore, mine }: CardProps) {
+export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, onMore, onVote, mine }: CardProps) {
   const toast = useToast();
   const { author } = post;
   const track = post.voice ? { id: post.id, voice: post.voice, author, title: post.text || post.question?.prompt || `Vocal de ${author.name}` } : null;
@@ -28,6 +28,11 @@ export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, o
   return (
     <Glass style={[styles.card, post.live && styles.cardLive]} glow={!!post.live}>
       <View style={styles.head}>
+        <Pressable
+          disabled={!post.authorHandle}
+          onPress={() => post.authorHandle && router.push({ pathname: '/u/[handle]', params: { handle: post.authorHandle } })}
+          accessibilityLabel={`Profil de ${author.name}`}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, flex: 1 }}>
         <Avatar user={author} size={44} ring={post.ephemeralHoursLeft ? 'story' : 'none'} speaking={!!post.live} />
         <View style={{ flex: 1 }}>
           <View style={styles.nameRow}>
@@ -46,6 +51,7 @@ export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, o
             {post.community ? <Text style={[type.tiny, { color: color.amber }]}>· {post.community}</Text> : null}
           </View>
         </View>
+        </Pressable>
         {post.ephemeralHoursLeft ? (
           <View style={styles.badge}>
             <Icon.Hourglass size={13} color={color.amber} />
@@ -60,14 +66,14 @@ export const PostCard = memo(function PostCard({ post, lit, onFlame, onDelete, o
 
       {post.live ? <LiveBlock post={post} /> : null}
       {post.question ? <QuestionBlock post={post} /> : null}
-      {post.text && !post.question ? <Text style={[type.body, styles.text]}>{post.text}</Text> : null}
+      {post.text && !post.question && !(post.poll && post.poll.question === post.text) ? <Text style={[type.body, styles.text]}>{post.text}</Text> : null}
       {post.images ? <Photos urls={post.images} hasVoice={!!post.voice} /> : post.media ? <Media keys={post.media} hasVoice={!!post.voice} /> : null}
       {track ? (
         <View style={{ marginTop: space.md }}>
           <VoicePlayer track={track} />
         </View>
       ) : null}
-      {post.poll ? <Poll poll={post.poll} /> : null}
+      {post.poll ? <Poll poll={post.poll} onVote={onVote} /> : null}
 
       <Actions post={post} lit={lit} onFlame={onFlame} />
     </Glass>
@@ -200,15 +206,18 @@ function QuestionBlock({ post }: { post: Post }) {
   );
 }
 
-function Poll({ poll }: { poll: NonNullable<Post['poll']> }) {
-  const [vote, setVote] = useState<number | null>(null);
-  const total = poll.options.reduce((s, o) => s + o.votes, 0) + (vote === null ? 0 : 1);
+function Poll({ poll, onVote }: { poll: NonNullable<Post['poll']>; onVote?: (i: number) => void }) {
+  const [local, setLocal] = useState<number | null>(null);
+  // real polls: the vote comes back from the database (myVote, counts include it)
+  const vote = onVote ? (poll.myVote ?? null) : local;
+  const setVote = (i: number) => (onVote ? onVote(i) : setLocal(i));
+  const total = poll.options.reduce((s, o) => s + o.votes, 0) + (!onVote && vote !== null ? 1 : 0);
   return (
     <View style={{ marginTop: space.sm }}>
       <Text style={[type.body, { fontFamily: font.bodySemi, marginBottom: 10 }]}>{poll.question}</Text>
       {poll.options.map((o, i) => {
-        const v = o.votes + (vote === i ? 1 : 0);
-        const pct = Math.round((v / total) * 100);
+        const v = o.votes + (!onVote && vote === i ? 1 : 0);
+        const pct = total ? Math.round((v / total) * 100) : 0;
         const on = vote === i;
         return (
           <Pressable
@@ -231,7 +240,7 @@ function Poll({ poll }: { poll: NonNullable<Post['poll']> }) {
           </Pressable>
         );
       })}
-      <Text style={[type.tiny, { marginTop: 4 }]}>{vote === null ? 'Touche une réponse pour voter' : `${total} votes`}</Text>
+      <Text style={[type.tiny, { marginTop: 4 }]}>{vote === null ? 'Touche une réponse pour voter' : `${total} vote${total > 1 ? 's' : ''}`}</Text>
     </View>
   );
 }

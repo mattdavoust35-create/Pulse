@@ -16,7 +16,7 @@ import { useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { posts as samples, stories } from '@/data/mock';
 import type { FeedKey, Post } from '@/data/types';
-import { deletePost, fetchFeed, setFlame } from '@/lib/api';
+import { deletePost, fetchFeed, PAGE, setFlame, vote } from '@/lib/api';
 import { openSafetySheet } from '@/lib/safety';
 import { useSession } from '@/lib/session';
 import { color, font, TAB_BAR_SPACE, type } from '@/theme/tokens';
@@ -41,12 +41,15 @@ export default function Home() {
   const [lit, setLit] = useState<Set<string>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [more, setMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const r = await fetchFeed(feed === 'nearby' ? 'foryou' : feed, me);
       setReal(r.posts);
       setLit(r.lit);
+      setMore(r.posts.length === PAGE);
       setError(null);
     } catch (e) {
       setError((e as { message?: string }).message ?? 'Erreur réseau');
@@ -99,6 +102,37 @@ export default function Home() {
       } else Alert.alert('Supprimer ce Pulse ?', 'Il disparaît pour tout le monde.', [{ text: 'Annuler', style: 'cancel' }, { text: 'Supprimer', style: 'destructive', onPress: doIt }]);
     },
     [toast],
+  );
+
+  const loadMore = useCallback(async () => {
+    const last = real?.[real.length - 1]?.createdAt;
+    if (!more || loadingMore || !last) return;
+    setLoadingMore(true);
+    try {
+      const r = await fetchFeed(feed === 'nearby' ? 'foryou' : feed, me, last);
+      setReal((cur) => [...(cur ?? []), ...r.posts.filter((p) => !(cur ?? []).some((c) => c.id === p.id))]);
+      setLit((s) => new Set([...s, ...r.lit]));
+      setMore(r.posts.length === PAGE);
+    } catch {}
+    setLoadingMore(false);
+  }, [real, more, loadingMore, feed, me]);
+
+  const castVote = useCallback(
+    async (postId: string, i: number) => {
+      setReal((cur) =>
+        (cur ?? []).map((p) =>
+          p.id === postId && p.poll && p.poll.myVote == null
+            ? { ...p, poll: { ...p.poll, myVote: i, options: p.poll.options.map((o, j) => (j === i ? { ...o, votes: o.votes + 1 } : o)) } }
+            : p,
+        ),
+      );
+      try {
+        await vote(me, postId, i);
+      } catch {
+        toast('Vote impossible');
+      }
+    },
+    [me, toast],
   );
 
   const rows: Row[] = useMemo(() => {
@@ -159,6 +193,7 @@ export default function Home() {
                   onFlame={item.post.real ? (on) => flame(item.post.id, on) : undefined}
                   mine={item.post.authorId === me}
                   onDelete={() => remove(item.post.id)}
+                  onVote={item.post.real ? (i) => castVote(item.post.id, i) : undefined}
                   onMore={
                     item.post.real && item.post.authorId
                       ? () =>
@@ -185,6 +220,9 @@ export default function Home() {
             )}
           </Column>
         )}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.6}
+        ListFooterComponent={loadingMore ? <Text style={styles.samples}>Chargement…</Text> : undefined}
         contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + insets.bottom }}
         showsVerticalScrollIndicator={false}
       />

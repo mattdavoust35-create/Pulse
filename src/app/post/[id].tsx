@@ -15,7 +15,7 @@ import { useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { VoiceCapture } from '@/components/ui/voice-capture';
 import type { Post } from '@/data/types';
-import { addComment, fetchComments, fetchPost, setFlame, toUser, type Comment } from '@/lib/api';
+import { addComment, fetchComments, fetchPost, setFlame, toUser, vote, type Comment } from '@/lib/api';
 import { openSafetySheet } from '@/lib/safety';
 import { useSession } from '@/lib/session';
 import { color, font, radius, type } from '@/theme/tokens';
@@ -117,6 +117,10 @@ export default function PostScreen() {
                   onDelete={undefined}
                   onMore={post.authorId && post.authorId !== meId ? () => openSafetySheet(sheet, toast, meId, { id: post.authorId!, name: post.author.name }, { postId: post.id }, () => router.back()) : undefined}
                   lit={lit}
+                  onVote={async (i) => {
+                    setPost((x) => (x && x.poll && x.poll.myVote == null ? { ...x, poll: { ...x.poll, myVote: i, options: x.poll.options.map((o, j) => (j === i ? { ...o, votes: o.votes + 1 } : o)) } } : x));
+                    try { await vote(meId, id, i); } catch { toast('Vote impossible'); }
+                  }}
                   onFlame={async (on) => { setLit(on); try { await setFlame(id, meId, on); } catch { setLit(!on); } }} />
               ) : (
                 <ActivityIndicator color={color.orange} style={{ margin: 30 }} />
