@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import Svg, { Path } from 'react-native-svg';
+
 import { Field, PrimaryButton } from '@/components/ui/field';
 import { Glass } from '@/components/ui/glass';
 import { LogoMark } from '@/components/ui/logo';
@@ -9,7 +11,7 @@ import { Backdrop } from '@/components/ui/screen';
 import { supabase } from '@/lib/supabase';
 import { APP_NAME, color, font, type } from '@/theme/tokens';
 
-type Mode = 'signin' | 'signup' | 'verify';
+type Mode = 'signin' | 'signup' | 'verify' | 'code';
 
 /** Sign in or create an account (e-mail + password, with the e-mail code when confirmation is required). */
 export default function Auth() {
@@ -20,6 +22,34 @@ export default function Auth() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+
+  const apple = async () => {
+    setMsg(null);
+    if (Platform.OS !== 'web') {
+      setMsg({ text: 'La connexion Apple arrive avec l’app iPhone. En attendant, utilise un code par e-mail.', bad: true });
+      return;
+    }
+    const { error } = await supabase.auth.signInWithOAuth({ provider: 'apple', options: { redirectTo: window.location.origin } });
+    if (error) setMsg({ text: frenchError(error), bad: true });
+  };
+
+  const sendCode = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: email.trim(),
+        options: { shouldCreateUser: true, emailRedirectTo: Platform.OS === 'web' ? window.location.origin : undefined },
+      });
+      if (error) throw error;
+      setMode('code');
+      setMsg({ text: 'C’est envoyé. Entre le code reçu par e-mail (ou clique sur le lien du mail depuis ce téléphone).' });
+    } catch (e) {
+      setMsg({ text: frenchError(e), bad: true });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const go = async () => {
     setBusy(true);
@@ -42,7 +72,7 @@ export default function Auth() {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
       } else {
-        const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'signup' });
+        const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: mode === 'code' ? 'email' : 'signup' });
         if (error) throw error;
       }
     } catch (e) {
@@ -52,7 +82,7 @@ export default function Auth() {
     }
   };
 
-  const valid = mode === 'verify' ? code.trim().length >= 6 : /.+@.+\..+/.test(email.trim()) && password.length >= 8;
+  const valid = mode === 'verify' || mode === 'code' ? code.trim().length >= 6 : /.+@.+\..+/.test(email.trim()) && password.length >= 8;
 
   return (
     <Backdrop>
@@ -65,8 +95,17 @@ export default function Auth() {
           </View>
           <Glass strong style={styles.card}>
             <View style={{ gap: 14 }}>
-              <Text style={type.h2}>{mode === 'signup' ? 'Créer ton compte' : mode === 'signin' ? 'Te connecter' : 'Confirmer ton e-mail'}</Text>
-              {mode !== 'verify' ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Continuer avec Apple" onPress={apple} style={({ pressed }) => [styles.apple, pressed && { opacity: 0.85 }]}>
+                <AppleLogo />
+                <Text style={styles.appleText}>Continuer avec Apple</Text>
+              </Pressable>
+              <View style={styles.or}>
+                <View style={styles.line} />
+                <Text style={styles.orText}>ou avec ton e-mail</Text>
+                <View style={styles.line} />
+              </View>
+              <Text style={type.h2}>{mode === 'signup' ? 'Créer ton compte' : mode === 'signin' ? 'Te connecter' : mode === 'code' ? 'Code de connexion' : 'Confirmer ton e-mail'}</Text>
+              {mode !== 'verify' && mode !== 'code' ? (
                 <>
                   <Field label="E-mail" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="toi@exemple.fr" />
                   <Field label="Mot de passe (8 caractères minimum)" value={password} onChangeText={setPassword} secureTextEntry autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} placeholder="••••••••" />
@@ -76,6 +115,11 @@ export default function Auth() {
               )}
               {msg ? <Text style={[styles.msg, msg.bad && { color: '#FF8A7A' }]}>{msg.text}</Text> : null}
               <PrimaryButton label={mode === 'signup' ? 'Créer mon compte' : mode === 'signin' ? 'Me connecter' : 'Valider le code'} onPress={go} busy={busy} disabled={!valid} />
+              {mode === 'signin' || mode === 'signup' ? (
+                <Pressable onPress={sendCode} disabled={!/.+@.+\..+/.test(email.trim()) || busy} style={styles.switch}>
+                  <Text style={[styles.switchText, { color: color.textSoft }]}>Sans mot de passe : recevoir un code par e-mail</Text>
+                </Pressable>
+              ) : null}
               <Pressable onPress={() => { setMode(mode === 'signup' ? 'signin' : 'signup'); setMsg(null); }} style={styles.switch}>
                 <Text style={styles.switchText}>{mode === 'signup' ? 'Déjà un compte ? Se connecter' : 'Pas encore de compte ? En créer un'}</Text>
               </Pressable>
@@ -88,6 +132,14 @@ export default function Auth() {
   );
 }
 
+function AppleLogo() {
+  return (
+    <Svg width={18} height={22} viewBox="0 0 17 21">
+      <Path fill="#000" d="M14.1 11.2c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 5.3 1.9 6.3 1 8c-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.7 3.3 2.6 1.3-.1 1.8-.8 3.4-.8s2 .8 3.4.8c1.4 0 2.3-1.3 3.2-2.6 1-1.5 1.4-2.9 1.4-3-.1 0-2.9-1.1-2.9-4.4zM11.5 3.5c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z" />
+    </Svg>
+  );
+}
+
 function frenchError(e: unknown) {
   const m = (e as { message?: string })?.message ?? String(e);
   if (/Invalid login credentials/i.test(m)) return 'E-mail ou mot de passe incorrect.';
@@ -95,6 +147,8 @@ function frenchError(e: unknown) {
   if (/Email not confirmed/i.test(m)) return 'Confirme d’abord ton e-mail (regarde tes mails, et les spams).';
   if (/rate limit|too many/i.test(m)) return 'Trop d’essais d’un coup. Réessaie dans quelques minutes.';
   if (/expired|invalid.*token|otp/i.test(m)) return 'Code invalide ou expiré.';
+  if (/provider is not enabled|Unsupported provider|validation_failed/i.test(m)) return 'La connexion Apple n’est pas encore activée pour la version web (réglage Supabase à faire).';
+  if (/Signups not allowed|not authorized/i.test(m)) return 'Envoi d’e-mail refusé par le serveur (limite d’envoi atteinte ou adresse non autorisée).';
   if (/password/i.test(m)) return 'Mot de passe trop faible : 8 caractères minimum.';
   return 'Ça n’a pas marché : ' + m;
 }
@@ -107,5 +161,10 @@ const styles = StyleSheet.create({
   msg: { fontFamily: font.bodyMedium, fontSize: 14, color: color.textSoft, lineHeight: 20 },
   switch: { alignSelf: 'center', padding: 8 },
   switchText: { fontFamily: font.bodySemi, fontSize: 14, color: color.amber },
+  apple: { height: 54, borderRadius: 27, backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  appleText: { fontFamily: font.bodySemi, fontSize: 16, color: '#000' },
+  or: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  line: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.12)' },
+  orText: { fontFamily: font.bodyMedium, fontSize: 12, color: color.textMute },
   legal: { fontFamily: font.body, fontSize: 12, color: color.textMute, textAlign: 'center' },
 });
