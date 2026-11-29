@@ -1,0 +1,6 @@
+-- Applied on 2026-11-29 to the Supabase project "le-budget-de-foy" (test phase).
+-- Every object is prefixed pulse_ so it can be moved to a dedicated project at launch.
+-- The full statement list is the migration "pulse_schema_v1" in that project's history:
+--   tables pulse_profiles, pulse_posts, pulse_comments, pulse_flames, pulse_follows,
+--   pulse_poll_votes, pulse_blocks, pulse_reports (RLS on, signed-in users only),
+--   storage bucket "pulse-media" (each user writes only in a folder named after their id).
