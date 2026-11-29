@@ -1,6 +1,6 @@
 # Pulse — Audit, architecture et feuille de route
 
-*Version du 29 novembre 2026. Rédigé à partir du cahier des charges « Pulse / Concept produit » (10 pages) et du code du dépôt à la date du commit `04960d0`.*
+*Version du 29 novembre 2026, mise à jour le même jour : phases 0 à 3 réalisées en version web (voir le README). Rédigé à partir du cahier des charges « Pulse / Concept produit » (10 pages) et du code du dépôt à la date du commit `04960d0`.*
 
 ---
 
@@ -222,8 +222,8 @@ Communautés (publiques et privées, rôles, fil, événements), recherche, **un
 ### Phase 4 — Temps réel (≈ 3 semaines, après validation du coût)
 Salons vocaux LiveKit (intervenants, auditeurs, lever la main, modération), présence, rencontre spontanée réservée aux adultes, face-à-face.
 
-### Phase 5 — Univers virtuel (≈ 4 à 6 semaines)
-Appartement solo (grille, inventaire, sauvegarde, aperçu), cosmétiques, monnaie interne, puis visites multijoueurs et activités, saisons.
+### Phase 5 — Univers virtuel : **retiré** (décision du 29/11/2026)
+L'appartement virtuel n'est plus au programme. Les cosmétiques et niveaux pourront revenir plus tard, sans appartement.
 
 ### Phase 6 — Lancement
 IA facultative (traduction, résumé), accessibilité complète, tests de charge, bêta progressive, publication sur les stores, test du modèle économique.

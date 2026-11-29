@@ -1,8 +1,8 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,10 +15,10 @@ import { Soon } from '@/components/ui/soon';
 import { useToast } from '@/components/ui/toast';
 import { VoiceCapture } from '@/components/ui/voice-capture';
 import { createPost, toUser } from '@/lib/api';
+import { myCommunities } from '@/lib/communities';
 import { useSession } from '@/lib/session';
 import { color, font, gradient, radius, type } from '@/theme/tokens';
 
-const COMMUNITIES = ['BTP & Chantier', 'Pêche', 'Moto & GP', 'Sport & Fitness', 'Tech & IA', 'Entrepreneuriat', 'Cuisine', 'Musique'];
 
 /** Create a Pulse: text, up to 4 photos, a real voice recording, an optional poll, 24 h mode. */
 export default function Compose() {
@@ -31,8 +31,17 @@ export default function Compose() {
   const [poll, setPoll] = useState<string[] | null>(null);
   const [ephemeral, setEphemeral] = useState(false);
   const [chain, setChain] = useState(false);
-  const [community, setCommunity] = useState<string | null>(null);
+  const params = useLocalSearchParams<{ community?: string }>();
+  const [mine, setMine] = useState<{ id: string; slug: string; name: string }[]>([]);
+  const [community, setCommunity] = useState<{ id: string; slug: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!session) return;
+    myCommunities(session.user.id).then((list) => {
+      setMine(list);
+      if (params.community) setCommunity(list.find((c) => c.slug === params.community) ?? null);
+    });
+  }, [session, params.community]);
   if (!session || !profile) return null;
   const me = toUser(profile);
 
@@ -63,7 +72,8 @@ export default function Compose() {
         voice: voice ?? undefined,
         poll: poll ? { question: text.trim(), options: poll.map((o) => o.trim()).filter(Boolean) } : undefined,
         ephemeral,
-        community: community ?? undefined,
+        community: community?.name,
+        communityId: community?.id,
         chain,
       });
       toast('Ton Pulse est en ligne');
@@ -157,11 +167,13 @@ export default function Compose() {
             </View>
           </View>
 
-          <Text style={[type.small, { marginTop: 4 }]}>Communauté (facultatif)</Text>
+          <Text style={[type.small, { marginTop: 4 }]}>Publier dans une communauté (facultatif)</Text>
           <View style={styles.chips}>
-            {COMMUNITIES.map((c) => (
-              <Chip key={c} label={c} on={community === c} onPress={() => setCommunity((x) => (x === c ? null : c))} />
-            ))}
+            {mine.length ? (
+              mine.map((c) => <Chip key={c.id} label={c.name} on={community?.id === c.id} onPress={() => setCommunity((x) => (x?.id === c.id ? null : c))} />)
+            ) : (
+              <Text style={type.tiny}>Rejoins des communautés dans Découvrir pour publier dedans.</Text>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

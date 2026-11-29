@@ -102,7 +102,11 @@ export async function fetchFeed(feed: FeedKey, me: string, before?: string): Pro
     const { data: f } = await supabase.from('pulse_follows').select('followee_id').eq('follower_id', me);
     q = q.in('author_id', [me, ...(f ?? []).map((r) => r.followee_id as string)]);
   }
-  if (feed === 'passions') q = q.not('community', 'is', null);
+  if (feed === 'passions') {
+    // posts from the communities you joined
+    const { data: mine } = await supabase.from('pulse_community_members').select('community_id').eq('user_id', me);
+    q = q.in('community_id', (mine ?? []).map((r) => r.community_id as string).concat('00000000-0000-0000-0000-000000000000'));
+  }
   const { data, error } = await q;
   if (error) throw error;
   const rows = (data ?? []) as unknown as PostRow[];
@@ -115,6 +119,24 @@ export async function fetchFeed(feed: FeedKey, me: string, before?: string): Pro
   }
   const posts = await withPolls(rows.map((r) => toPost(r, feed)), me);
   return { posts, lit };
+}
+
+export async function fetchCommunityPosts(communityId: string, me: string): Promise<{ posts: Post[]; lit: Set<string> }> {
+  const { data, error } = await supabase
+    .from('pulse_posts')
+    .select('*, author:pulse_profiles!pulse_posts_author_id_fkey(*), flames:pulse_flames(count), comments:pulse_comments(count)')
+    .eq('community_id', communityId)
+    .order('created_at', { ascending: false })
+    .limit(PAGE);
+  if (error) throw error;
+  const rows = (data ?? []) as unknown as PostRow[];
+  await signMedia(rows.flatMap((r) => [...r.media_paths, r.voice_path, r.author.avatar_path]));
+  const lit = new Set<string>();
+  if (rows.length) {
+    const { data: mine } = await supabase.from('pulse_flames').select('post_id').eq('user_id', me).in('post_id', rows.map((r) => r.id));
+    (mine ?? []).forEach((r) => lit.add(r.post_id as string));
+  }
+  return { posts: await withPolls(rows.map((r) => toPost(r, 'passions')), me), lit };
 }
 
 export async function fetchPost(id: string, me: string): Promise<{ post: Post; lit: boolean } | null> {
@@ -155,6 +177,7 @@ export type NewPost = {
   poll?: { question: string; options: string[] };
   ephemeral?: boolean;
   community?: string;
+  communityId?: string;
   chain?: boolean;
 };
 
@@ -171,6 +194,7 @@ export async function createPost(me: string, p: NewPost) {
     voice_peaks: p.voice?.peaks ?? null,
     poll: p.poll ?? null,
     community: p.community ?? null,
+    community_id: p.communityId ?? null,
     expires_at: p.ephemeral ? new Date(Date.now() + 24 * 3600 * 1000).toISOString() : null,
     is_chain: !!p.chain && !!voice_path,
   });

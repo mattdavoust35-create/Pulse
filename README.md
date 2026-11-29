@@ -14,10 +14,15 @@ npx expo export -p web  # version web dans dist/
 node tools/make-portable.mjs  # version web servable depuis n'importe quel dossier
 ```
 
-## Où en est-on
+## Où en est-on (version web, testée)
 
-- Phase 1 (fait) : design system sombre, navigation flottante, fil d'actualité, lecteur audio global.
-- Phase 2 (en cours) : comptes, publication photo / vocal / texte, flammes, commentaires écrits et vocaux.
+- Socle : comptes, profils (photo, bio, bio vocale, passions), profils publics, abonnements, invitations, fil paginé.
+- Publication : texte, photos, vocal au micro, sondage (votes réels), 24 h, chaîne vocale, dans une communauté.
+- Voix : commentaires écrits/vocaux en arbre, échos, question du jour, mode radio, vitesse de lecture.
+- Social : notifications en direct, messages privés écrits/vocaux entre abonnés mutuels.
+- Découverte : communautés (publiques, privées avec code, création), recherche, univers en constellation, défis.
+- Sécurité : RLS partout, médias privés (URLs signées), âge 15+, signalement, blocage, anti-spam, suppression du profil.
+- Pas encore : salons vocaux en direct (serveur temps réel à chiffrer), carte, IA, apps natives.
 - Base de données : tables `pulse_*` (voir `supabase/migrations`). Phase de test hébergée à côté d'une autre app ;
   à déplacer dans un projet Supabase dédié avant l'ouverture publique.
 
