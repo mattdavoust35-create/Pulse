@@ -46,7 +46,7 @@ export function VoicePlayer({ track, compact }: { track: Track; compact?: boolea
         </Pressable>
         <Text style={styles.time}>{fmt(remaining)}</Text>
       </View>
-      {track.voice.transcript && !compact ? (
+      {track.voice.transcript ? (
         <Pressable onPress={() => setShowText((s) => !s)} hitSlop={8} style={styles.trBtn}>
           <Text style={styles.trLabel}>{showText ? 'Masquer la transcription' : 'Lire la transcription'}</Text>
         </Pressable>

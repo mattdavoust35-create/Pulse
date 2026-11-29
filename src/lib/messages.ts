@@ -67,7 +67,7 @@ export async function fetchMessages(conv: string, me: string): Promise<Message[]
     id: m.id as string,
     mine: m.sender_id === me,
     text: (m.text as string) ?? undefined,
-    voice: m.voice_path ? { src: { uri: mediaUrl(m.voice_path as string) }, duration: (m.voice_duration as number) ?? 0, peaks: (m.voice_peaks as number[]) ?? [] } : undefined,
+    voice: m.voice_path ? { src: { uri: mediaUrl(m.voice_path as string) }, duration: (m.voice_duration as number) ?? 0, peaks: (m.voice_peaks as number[]) ?? [], transcript: (m.transcript as string) ?? undefined } : undefined,
     createdAt: m.created_at as string,
   }));
 }
@@ -81,6 +81,7 @@ export async function sendMessage(me: string, conv: string, m: { text?: string; 
     voice_path,
     voice_duration: m.voice?.duration ?? null,
     voice_peaks: m.voice?.peaks ?? null,
+    transcript: m.voice?.transcript ?? null,
   });
   if (error) throw error;
 }

@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { fmt } from '@/audio/player';
-import { useVoiceRecorder, type Recording } from '@/audio/recorder';
+import { canTranscribe, useVoiceRecorder, type Recording } from '@/audio/recorder';
 import { VoicePlayer } from '@/components/feed/voice-player';
 import type { User } from '@/data/types';
 import { color, font, gradient, radius } from '@/theme/tokens';
@@ -49,6 +49,9 @@ export function VoiceCapture({ me, value, onChange, size = 'large', maxSeconds }
     return (
       <View style={{ gap: 8 }}>
         <VoicePlayer track={{ id: 'draft-' + value.uri, voice: { src: { uri: value.uri }, duration: value.duration, peaks: value.peaks }, author: me, title: 'Ton vocal' }} compact={size === 'compact'} />
+        {size === 'large' ? (
+          <Text style={styles.transcript}>{value.transcript ? `Transcription : « ${value.transcript} »` : canTranscribe ? 'Pas de transcription (rien n’a été reconnu).' : 'Transcription indisponible dans ce navigateur (essaie Chrome ou Safari).'}</Text>
+        ) : null}
         <View style={styles.row}>
           <Pressable onPress={startRec} style={styles.ghost} accessibilityLabel="Recommencer le vocal">
             <Icon.Mic size={16} />
@@ -139,5 +142,6 @@ const styles = StyleSheet.create({
   big: { width: 116, height: 116, borderRadius: 58, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'rgba(255,200,160,0.85)' },
   stopSquare: { width: 30, height: 30, borderRadius: 7, backgroundColor: '#fff' },
   hint: { fontFamily: font.bodySemi, fontSize: 14, color: color.textSoft, marginTop: 10, fontVariant: ['tabular-nums'] },
+  transcript: { fontFamily: font.body, fontSize: 13, color: color.textSoft, fontStyle: 'italic', paddingHorizontal: 4 },
   err: { fontFamily: font.bodyMedium, fontSize: 13, color: '#FF8A7A', marginTop: 6, textAlign: 'center' },
 });

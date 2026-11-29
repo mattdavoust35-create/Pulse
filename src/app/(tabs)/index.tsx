@@ -16,7 +16,7 @@ import { Backdrop, Column } from '@/components/ui/screen';
 import { PostSkeleton } from '@/components/ui/skeleton';
 import { useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
-import { posts as samples, stories } from '@/data/mock';
+import { posts as samples } from '@/data/mock';
 import type { FeedKey, Post } from '@/data/types';
 import { deletePost, fetchFeed, PAGE, setFlame, vote } from '@/lib/api';
 import { useNotifications } from '@/lib/notifications';
@@ -166,7 +166,7 @@ export default function Home() {
       </View>
       <Pills items={FEEDS} value={feed} onChange={changeFeed} />
       <View style={{ height: 16 }} />
-      <Stories people={stories} />
+      <Stories />
       <View style={{ height: 14 }} />
       <View style={styles.pad}>
         <Pressable

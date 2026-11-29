@@ -173,7 +173,7 @@ export async function uploadMedia(me: string, uri: string, kind: 'image' | 'audi
 export type NewPost = {
   text?: string;
   images?: { uri: string; type: string }[];
-  voice?: { uri: string; type: string; duration: number; peaks: number[] };
+  voice?: { uri: string; type: string; duration: number; peaks: number[]; transcript?: string };
   poll?: { question: string; options: string[] };
   ephemeral?: boolean;
   community?: string;
@@ -192,6 +192,7 @@ export async function createPost(me: string, p: NewPost) {
     voice_path,
     voice_duration: p.voice?.duration ?? null,
     voice_peaks: p.voice?.peaks ?? null,
+    transcript: p.voice?.transcript ?? null,
     poll: p.poll ?? null,
     community: p.community ?? null,
     community_id: p.communityId ?? null,
@@ -222,7 +223,7 @@ export async function fetchComments(postId: string): Promise<Comment[]> {
     author: toUser(r.author as Profile),
     authorId: r.author_id as string,
     text: (r.text as string) ?? undefined,
-    voice: voiceOf(r.voice_path as string | null, r.voice_duration as number | null, r.voice_peaks as number[] | null),
+    voice: voiceOf(r.voice_path as string | null, r.voice_duration as number | null, r.voice_peaks as number[] | null, r.transcript as string | null),
     isEcho: !!r.is_echo,
     minutesAgo: Math.max(0, Math.round((Date.now() - new Date(r.created_at as string).getTime()) / 60000)),
   }));
@@ -238,6 +239,7 @@ export async function addComment(me: string, postId: string, c: { text?: string;
     voice_path,
     voice_duration: c.voice?.duration ?? null,
     voice_peaks: c.voice?.peaks ?? null,
+    transcript: c.voice?.transcript ?? null,
     is_echo: !!c.voice && !c.text && (c.voice.duration ?? 99) <= 6,
   });
   if (error) throw error;
@@ -322,7 +324,7 @@ export async function fetchAnswers(day: string, me: string): Promise<Answer[]> {
     authorId: r.author_id as string,
     authorHandle: (r.author as Profile).handle,
     text: (r.text as string) ?? undefined,
-    voice: voiceOf(r.voice_path as string | null, r.voice_duration as number | null, r.voice_peaks as number[] | null),
+    voice: voiceOf(r.voice_path as string | null, r.voice_duration as number | null, r.voice_peaks as number[] | null, r.transcript as string | null),
     mine: r.author_id === me,
   }));
 }
@@ -335,6 +337,7 @@ export async function answerQuestion(me: string, a: { text?: string; voice?: New
     voice_path,
     voice_duration: a.voice?.duration ?? null,
     voice_peaks: a.voice?.peaks ?? null,
+    transcript: a.voice?.transcript ?? null,
   });
   if (error) throw error;
 }
